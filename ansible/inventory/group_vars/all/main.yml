@@ -9,8 +9,8 @@ lab_prefix: 24
 vip_address: 192.168.10.10
 timezone: Asia/Jakarta
 
-# Kartu jaringan lab dideteksi otomatis dari IP ansible_host (di Vagrant biasanya enp0s8).
-# enp0s3 adalah NAT bawaan Vagrant (IP 10.0.2.15, sama di semua VM) — jangan dipakai.
+# Kartu jaringan lab dideteksi otomatis dari IP ansible_host. Di box bento/ubuntu-24.04 namanya eth1
+# (altname enp0s8). eth0 (altname enp0s3) adalah NAT bawaan Vagrant (IP 10.0.2.15, sama di semua VM) — jangan dipakai.
 lab_interface: >-
   {{ ansible_facts.interfaces
      | map('regex_replace', '-', '_')
@@ -18,7 +18,7 @@ lab_interface: >-
      | selectattr('ipv4', 'defined')
      | selectattr('ipv4.address', 'equalto', ansible_host)
      | map(attribute='device')
-     | list | first | default('enp0s8') }}
+     | list | first | default('eth1') }}
 
 # Lokasi kode aplikasi di ctrl (repo ter-mount di /vagrant).
 app_src_dir: /vagrant/app

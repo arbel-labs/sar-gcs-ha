@@ -3,6 +3,35 @@
 Bahan untuk bagian analisis laporan dan untuk menjawab pertanyaan dosen. Tambahkan poin baru setiap
 selesai satu fase (Claude Code diminta mencatat di sini).
 
+## Fondasi lab (Fase 1: Vagrant + Ansible)
+
+- **Vagrant + VirtualBox.** VirtualBox adalah "gedung" tempat VM tinggal; Vagrant adalah "kontraktor" yang
+  membangun 9 VM sekaligus dari satu file (`Vagrantfile`): nama, IP, RAM. `linked_clone` membuat semua VM
+  berbagi satu disk induk dan hanya menyimpan perbedaannya, seperti fotokopi yang hanya mencatat coretan
+  tambahan. Hemat disk dan VM baru jadi dalam hitungan detik.
+- **Dua kartu jaringan per VM.** `eth0` = NAT bawaan Vagrant: jalan keluar ke internet (apt), IP-nya
+  10.0.2.15 di SEMUA VM karena tiap VM punya "router rumah" pribadi, jadi tidak bisa dipakai antar VM.
+  `eth1` = host-only 192.168.10.0/24: jaringan lab bersama, seperti switch di ruang lab, tempat semua VM
+  dan laptop (192.168.10.1) saling bicara. Karena itu IP selalu diambil dari inventory, bukan dari
+  `ansible_default_ipv4` (yang berisi 10.0.2.15).
+- **Kenapa ctrl dinyalakan duluan?** ctrl membuat SSH key lab. Node lain memasang public key itu di
+  `authorized_keys`, jadi ctrl bisa masuk tanpa password. Analogi: ctrl membuat satu anak kunci, lalu
+  gembok yang cocok dipasang di pintu setiap VM. Private key tidak pernah keluar dari ctrl (dan `.lab/`).
+- **Kenapa Ansible di VM ctrl, bukan di Windows?** Ansible tidak bisa jadi control node di Windows. ctrl
+  adalah "ruang kendali" Linux di dalam jaringan lab yang sama dengan node lain.
+- **Ansible Vault.** Password (MySQL, Keepalived) dibuat acak lalu disimpan terenkripsi AES256 di
+  `vault.yml`, jadi aman di-commit. Kunci pembukanya (`.lab/vault_pass`) tidak ikut git. Ibarat brankas
+  yang boleh dipajang, tapi kodenya disimpan terpisah.
+- **Bukti idempotent.** Run pertama `--tags common`: `changed=4` per host (cache apt, paket, zona waktu,
+  `/etc/hosts`). Run kedua: `changed=0` di 9 host. Ansible memeriksa keadaan dulu baru bertindak, seperti
+  termostat: kalau suhu sudah pas, AC tidak dinyalakan lagi.
+- **Kenapa `/etc/hosts` dibersihkan dari `127.0.1.1`?** Ubuntu memetakan hostname sendiri ke 127.0.1.1
+  (alamat loopback). Kalau node DB memperkenalkan diri dengan alamat itu, node lain mencoba menghubungi
+  127.0.1.1 = dirinya sendiri, dan Group Replication gagal. Setelah role `common`, `getent hosts web1`
+  di web1 menghasilkan 192.168.10.21.
+- **Hyper-V / NEM.** Karena WSL2 aktif, VirtualBox tidak bisa memakai VT-x langsung dan menumpang di Hyper-V
+  (log: "fall back to NEM"). VM tetap jalan, hanya sedikit lebih lambat.
+
 ## Load balancer & high availability (P8, P10)
 
 - **Kenapa 3 web server tetap bisa down?** Kalau load balancer cuma satu, LB itu sendiri jadi titik mati

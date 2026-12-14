@@ -25,12 +25,16 @@ baca bagian fase yang sedang dikerjakan.
 ## Lingkungan
 
 - Host: Windows 10 + VirtualBox + Vagrant. Claude Code jalan di Windows (shell: Git Bash).
+- Disk C: hampir penuh: JANGAN menaruh apa pun di C:. VirtualBox 7.2 di `E:\Programs\VirtualBox`, Vagrant 2.4.9 di
+  `E:\Programs\Vagrant`, env user `VAGRANT_HOME=E:\vagrant.d` (box) dan `VBOX_USER_HOME=E:\.VirtualBox`
+  (config, folder VM = `E:\VirtualBox VMs`), pagefile di E:.
 - VM: Ubuntu Server 24.04 (box `bento/ubuntu-24.04`), semua didefinisikan di `Vagrantfile`; ctrl dinyalakan duluan.
 - Ansible tidak bisa jadi control node di Windows. Semua perintah Ansible dijalankan di VM `ctrl` lewat
   `scripts/ctrl.sh` (repo ter-mount di ctrl sebagai `/vagrant`, perintah dijalankan dari `/vagrant/ansible`).
 - Jaringan lab 192.168.10.0/24 (Vagrant `private_network`). Laptop host = 192.168.10.1, jadi `curl` dan
   `python tests/...` ke VIP bisa langsung dari Windows.
-- Di VM: `enp0s3` = NAT bawaan Vagrant (10.0.2.15, sama di semua VM, jangan dipakai), `enp0s8` = jaringan lab.
+- Di VM (box bento): `eth0` (altname `enp0s3`) = NAT bawaan Vagrant (10.0.2.15, sama di semua VM, jangan dipakai),
+  `eth1` (altname `enp0s8`) = jaringan lab.
   Role mendeteksi kartu lab otomatis lewat variabel `lab_interface`.
 - Rahasia ada di `.lab/` (tidak ikut git; Read diblokir lewat `.claude/settings.json`): `vault_pass` dan SSH key
   ctrl. Dibuat otomatis oleh `scripts/provision-ctrl.sh`, bersama `ansible/inventory/group_vars/all/vault.yml`
@@ -122,5 +126,8 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - Setelah semua VM DB mati bersamaan (laptop restart, `vagrant halt`), Group Replication tidak bisa membentuk
   grup sendiri → jalankan `playbooks/db-recover.yml`.
 - `addInstance` memakai clone: node baru restart sekali dan butuh waktu ±1–2 menit; jangan dibatalkan.
-- WSL2 aktif membuat VirtualBox berjalan di atas Hyper-V (lebih lambat). Kalau VM gagal boot, cek ini dulu.
+- WSL2 aktif membuat VirtualBox berjalan di atas Hyper-V (mode NEM, lebih lambat; di laptop ini boot tetap OK).
+  Kalau VM gagal boot, cek ini dulu.
+- `vagrant.exe` di Windows merusak tanda kutip ganda di dalam `vagrant ssh -c`. `scripts/ctrl.sh` karena itu
+  mengirim perintah sebagai base64; jangan dikembalikan ke `-c "... ${CMD}"` biasa.
 - Fase 6: ECMP butuh `net.ipv4.fib_multipath_hash_policy=1` (hash L4), kalau tidak semua flow lewat satu jalur.

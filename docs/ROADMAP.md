@@ -56,9 +56,9 @@ lewat router/switch yang sama; uji dulu sebelum hari demo).
 
 Tujuan: semua VM hidup dengan IP statis, dan ctrl bisa SSH tanpa password ke semua node.
 
-- [ ] Uji 1 VM dulu: `vagrant up ctrl`. Kalau WSL2 aktif, VirtualBox biasanya berjalan di atas Hyper-V (lebih lambat); kalau VM gagal boot atau sangat lemot, beresin di sini dulu.
-- [ ] `vagrant up` untuk sisanya (ctrl sudah membuat SSH key + vault di `.lab/`).
-- [ ] Jalankan role `common` (`/etc/hosts`, timezone, paket dasar).
+- [x] Uji 1 VM dulu: `vagrant up ctrl`. Kalau WSL2 aktif, VirtualBox biasanya berjalan di atas Hyper-V (lebih lambat); kalau VM gagal boot atau sangat lemot, beresin di sini dulu.
+- [x] `vagrant up` untuk sisanya (ctrl sudah membuat SSH key + vault di `.lab/`).
+- [x] Jalankan role `common` (`/etc/hosts`, timezone, paket dasar).
 
 ```bash
 vagrant up ctrl
