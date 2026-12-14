@@ -53,7 +53,7 @@ def main() -> int:
     args = ap.parse_args()
 
     fh = open(args.csv, 'w', newline='', encoding='utf-8') if args.csv else None
-    writer = csv.writer(fh) if fh else None
+    writer = csv.writer(fh, lineterminator='\n') if fh else None  # LF, sesuai aturan repo
     if writer:
         writer.writerow(['waktu', 'status', 'server', 'lb'])
 
