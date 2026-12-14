@@ -85,6 +85,8 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - `./scripts/ctrl.sh ansible-playbook playbooks/status.yml`
 - `./scripts/ctrl.sh ansible-playbook playbooks/db-recover.yml`
 - Uji dari Windows: `./tests/lb_distribution.sh`, `python tests/probe.py`, `python tests/drone_sim.py`
+  (di laptop ini `python` = alias Microsoft Store; pakai `py -X utf8 ...`. `probe.py --duration N` berhenti sendiri,
+  cocok untuk dijalankan di background)
 - Benchmark (di ctrl): `./scripts/ctrl.sh bash /vagrant/tests/bench.sh <label>`
 - Log di VM: `vagrant ssh lb1 -c "sudo journalctl -u keepalived -n 50 --no-pager"`
 

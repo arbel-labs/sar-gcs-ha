@@ -9,6 +9,9 @@ Contoh (dari Windows / Git Bash, atau dari ctrl):
     python tests/probe.py
     python tests/probe.py --interval 0.2 --csv docs/hasil/fase3-keepalived-lb1-mati.csv
     python tests/probe.py --quiet            # hanya cetak perubahan (DOWN/UP, ganti server/LB)
+    python tests/probe.py --duration 60      # berhenti sendiri setelah 60 detik (untuk dijalankan di background)
+
+Di Windows, kalau `python` membuka Microsoft Store, pakai launcher `py` (mis. `py tests/probe.py`).
 
 Hanya memakai pustaka standar Python, tidak perlu pip install.
 """
@@ -45,6 +48,8 @@ def main() -> int:
     ap.add_argument('--timeout', type=float, default=1.0, help='batas waktu tiap request, detik (default 1)')
     ap.add_argument('--csv', help='simpan setiap hasil ke file CSV')
     ap.add_argument('--quiet', action='store_true', help='hanya cetak perubahan')
+    ap.add_argument('--duration', type=float, default=0,
+                    help='berhenti sendiri setelah N detik lalu cetak ringkasan (default 0 = sampai Ctrl+C)')
     args = ap.parse_args()
 
     fh = open(args.csv, 'w', newline='', encoding='utf-8') if args.csv else None
@@ -59,9 +64,11 @@ def main() -> int:
     lbs = Counter()
     last_good = None
 
-    print(f'Probe {args.url} tiap {args.interval} s. Tekan Ctrl+C untuk berhenti.')
+    stop_at = time.time() + args.duration if args.duration > 0 else None
+    how = f'berhenti otomatis setelah {args.duration:g} s' if stop_at else 'tekan Ctrl+C untuk berhenti'
+    print(f'Probe {args.url} tiap {args.interval} s, {how}.')
     try:
-        while True:
+        while stop_at is None or time.time() < stop_at:
             t0 = time.time()
             status, body, lb = hit(args.url, args.timeout)
             total += 1

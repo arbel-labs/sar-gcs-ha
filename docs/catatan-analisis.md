@@ -45,6 +45,22 @@ selesai satu fase (Claude Code diminta mencatat di sini).
 - **Hitungan priority.** lb1 150, lb2 100, weight health check -60. HAProxy lb1 mati → 150 - 60 = 90 < 100
   → lb2 jadi MASTER. Dengan weight -30 (angka di ringkasan modul P10 yang perlu dicek ulang), 150 - 30 = 120
   masih > 100, jadi VIP tidak pindah walau HAProxy lb1 mati.
+- **Hasil terukur Fase 3** (probe tiap 0,2 s ke VIP): keepalived lb1 mati → gangguan 1,0 s; HAProxy lb1
+  mati → 5,0 s; lb1 hidup lagi (2 kasus) → 0 s; apache web1 mati → 0 s. Detail di `docs/hasil/fase3-failover.md`.
+- **Kenapa keepalived mati (1 s) jauh lebih cepat daripada HAProxy mati (5 s)?** Saat keepalived dihentikan
+  dengan rapi, ia "berpamitan": mengirim advert priority 0, sehingga lb2 langsung jadi MASTER (±0,5 s). Saat
+  HAProxy mati, keepalived lb1 masih hidup dan masih mengirim advert. Prosesnya dua tahap: (1) deteksi
+  `chk_haproxy` gagal 2× dengan jeda 2 s → ±2 s, priority 150 → 90; (2) lb2 mengabaikan advert priority 90
+  dan menunggu timer VRRP habis (±3 × `advert_int` = ±3 s) baru mengambil alih. Ibarat ketua kelas: yang
+  pamit pulang langsung digantikan; yang masih duduk tapi sakit, wakilnya harus menunggu beberapa saat dulu.
+- **Kenapa kembalinya VIP ke lb1 (preempt) tanpa request gagal?** Saat lb1 kembali, lb2 masih sehat dan masih
+  melayani sampai detik VIP berpindah; lb1 lalu mengirim gratuitous ARP sehingga laptop langsung tahu MAC baru.
+  Tidak ada saat di mana tidak ada yang memegang VIP. Terukur lb1 MASTER ±3,4–4,5 s setelah service hidup.
+- **Bukti VIP menempel di lb1.** Tabel ARP Windows: MAC 192.168.10.10 = MAC 192.168.10.11 (lb1). Setelah
+  failover, MAC VIP berganti ke MAC lb2. VIP bukan mesin sendiri, hanya alamat tambahan di kartu LB yang aktif.
+- **Web mati ≠ LB pindah.** Apache web1 mati → HAProxy menandai web1 DOWN di kedua LB, VIP tetap di lb1
+  (Keepalived hanya mengecek HAProxy, bukan web). Dua lapisan HA yang terpisah: Keepalived menjaga LB,
+  HAProxy menjaga web.
 - **Split-brain.** Kedua LB sama-sama merasa MASTER dan sama-sama memasang VIP (biasanya karena advert VRRP
   tidak sampai). Gejala: VIP terlihat di `ip addr` kedua LB. Pencegahan: VRRP unicast ke peer yang jelas,
   autentikasi, dan jaringan yang andal. Cara cek: `playbooks/status.yml`.
@@ -120,3 +136,6 @@ selesai satu fase (Claude Code diminta mencatat di sini).
 - `consistency: BEFORE_ON_PRIMARY_FAILOVER` di InnoDB Cluster supaya primary baru tidak melayani data basi.
 - Firewall (ufw) dengan aturan eksplisit: VRRP (protokol 112) antar LB, 3306/33061 antar DB, 80 dari VIP.
 - Monitoring (Prometheus + Grafana) untuk grafik saat failover.
+- Mempercepat failover saat HAProxy mati (sekarang 5 s): `interval 1` di `chk_haproxy` (deteksi ±1–2 s), atau
+  track script tanpa weight sehingga lb1 masuk FAULT dan langsung melepas VIP seperti skenario keepalived mati
+  (±1 s). Konsekuensinya: tidak lagi memperagakan hitungan priority 150 − 60 = 90 dari modul P10.

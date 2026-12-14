@@ -100,6 +100,7 @@ Tujuan: satu alamat (VIP) yang tetap hidup walau lb1 mati.
 ./scripts/ctrl.sh ansible-playbook playbooks/site.yml --tags keepalived
 ./scripts/ctrl.sh ansible-playbook playbooks/status.yml
 python tests/probe.py --csv docs/hasil/fase3-<skenario>.csv     # jalan terus selama skenario, Ctrl+C di akhir
+python tests/probe.py --duration 30 --csv docs/hasil/fase3-<skenario>.csv   # atau berhenti sendiri setelah 30 s
 ```
 
 **Cek lulus** (5 skenario modul P10, sambil `probe.py` jalan):
