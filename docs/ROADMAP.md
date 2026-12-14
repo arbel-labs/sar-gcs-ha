@@ -82,9 +82,9 @@ Tujuan: request ke lb1 dibagi round robin ke web1–web3; web yang mati otomatis
 ./tests/lb_distribution.sh http://192.168.10.11/whoami.php 30
 ```
 
-- [ ] Buka `http://192.168.10.11` (dashboard; DB memang belum ada) dan `http://192.168.10.11:8404/stats`.
-- [ ] Matikan satu web: `vagrant ssh web2 -c "sudo systemctl stop apache2"`, ulangi uji distribusi, nyalakan lagi.
-- [ ] Benchmark 3 skenario (P8):
+- [x] Buka `http://192.168.10.11` (dashboard; DB memang belum ada) dan `http://192.168.10.11:8404/stats`.
+- [x] Matikan satu web: `vagrant ssh web2 -c "sudo systemctl stop apache2"`, ulangi uji distribusi, nyalakan lagi.
+- [x] Benchmark 3 skenario (P8):
   `./scripts/ctrl.sh env LB_URL=http://192.168.10.11 bash /vagrant/tests/bench.sh normal` lalu ulangi dengan web2 mati (`... bench.sh web2-mati`).
 
 **Cek lulus:**

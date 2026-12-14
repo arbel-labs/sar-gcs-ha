@@ -54,6 +54,21 @@ selesai satu fase (Claude Code diminta mencatat di sini).
   menganggap SEMUA web server mati sekaligus. Masalah DB ditangani oleh MySQL Router, bukan oleh LB.
 - **Round robin vs least connection (P8).** Round robin bergiliran rata; least_conn memilih server dengan
   koneksi aktif paling sedikit, lebih adil kalau lama proses tiap request berbeda-beda.
+- **Bukti round robin (Fase 2).** 30 request ke lb1 → web1 10, web2 10, web3 10. Seperti pembagi kartu yang
+  membagikan kartu satu per satu ke tiap pemain secara bergiliran.
+- **Berapa lama sampai web mati terdeteksi?** `inter 2s fall 2` = cek tiap 2 detik, dinyatakan DOWN setelah 2 kali
+  gagal → terukur ±3–4 detik. `rise 2` = harus 2 kali sehat berturut-turut sebelum dipakai lagi → UP setelah 3,6
+  detik. Ibarat satpam yang mengetuk pintu tiap 2 detik: dua kali tidak dijawab, ruangan dianggap kosong.
+- **Kenapa tidak ada request gagal di jendela 3–4 detik itu?** `option redispatch` + `retries 2`: kalau koneksi
+  ke web2 ditolak, HAProxy langsung mencoba web lain. Terbukti 30/30 request tetap 200 padahal dikirim sebelum
+  web2 ditandai DOWN. Seperti kurir yang, kalau pintu rumah pertama tertutup, langsung mengantar ke cabang lain.
+- **L4CON vs L7OK di halaman stats.** `L7OK` = cek HTTP (lapisan 7) dapat 200. `L4CON` = gagal di lapisan 4
+  (TCP ditolak karena Apache mati). Kalau Apache hidup tapi PHP error, statusnya akan `L7STS` (kode HTTP salah).
+- **Kenapa lewat LB malah lebih lambat di benchmark?** Endpoint `whoami.php` hampir tanpa kerja, sedangkan
+  lb1 (1 vCPU di atas Hyper-V) harus memproses 2 koneksi TCP per request. Terukur lb1 CPU 97–100% (kernel),
+  web 76–86% menganggur → leher botolnya LB, bukan web. LB mempercepat kalau pekerjaan berat ada di web
+  server; untuk halaman ringan keuntungan utamanya adalah ketersediaan. Ibarat menambah kasir tidak
+  mempercepat antrean kalau yang lambat justru pintu masuknya.
 
 ## Otomasi (P10, P11)
 

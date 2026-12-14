@@ -1,0 +1,18 @@
+Benchmark 'fase2-normal-ulang' — 2026-12-15 01:03:43
+
+=== A: langsung ke web1 — http://192.168.10.21/whoami.php (n=1000, c=50)
+Complete requests:      1000
+Failed requests:        0
+Requests per second:    382.50 [#/sec] (mean)
+Time per request:       130.719 [ms] (mean)
+Time per request:       2.614 [ms] (mean, across all concurrent requests)
+Transfer rate:          73.21 [Kbytes/sec] received
+
+=== B: lewat load balancer — http://192.168.10.11/whoami.php (n=1000, c=50)
+Complete requests:      1000
+Failed requests:        0
+Requests per second:    128.90 [#/sec] (mean)
+Time per request:       387.901 [ms] (mean)
+Time per request:       7.758 [ms] (mean, across all concurrent requests)
+Transfer rate:          30.59 [Kbytes/sec] received
+
