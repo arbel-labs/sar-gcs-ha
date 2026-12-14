@@ -77,6 +77,15 @@ Semua node DB sempat mati bersamaan, jadi InnoDB Cluster perlu dihidupkan lagi
 
 web4 otomatis masuk backend HAProxy di kedua LB; db4 di-clone dan bergabung ke cluster.
 
+Mengeluarkan lagi (supaya demo bisa diulang dan RAM laptop longgar):
+
+1. `./scripts/ctrl.sh ansible-playbook playbooks/scale-in.yml -e remove_nodes=web4,db4`
+2. Komentari lagi baris `web4` / `db4` di `ansible/inventory/hosts.ini`.
+3. `vagrant halt web4 db4`
+
+Jangan sekadar mematikan VM db4 tanpa `scale-in.yml`: cluster tetap menghitung 4 anggota, sehingga toleransi
+gagalnya turun ke 0.
+
 ## Rahasia
 
 Password dibuat acak oleh `scripts/provision-ctrl.sh` dan disimpan di

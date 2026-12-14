@@ -39,7 +39,7 @@ backend be_web
     option httpchk GET /health.php
     http-check expect status 200
     default-server inter 2s fall 2 rise 2
-{% for host in groups['webservers'] %}
+{% for host in groups['webservers'] if host not in haproxy_exclude_backends %}
     server {{ host }} {{ hostvars[host]['ansible_host'] }}:80 check
 {% endfor %}
 

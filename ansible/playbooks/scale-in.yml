@@ -1,0 +1,57 @@
+---
+# Kebalikan scale-out: mengeluarkan node tambahan (mis. web4 / db4) dengan rapi, supaya demo
+# "tambah node dengan 1 perintah" bisa diulang dan RAM laptop kembali longgar.
+#
+#   ./scripts/ctrl.sh ansible-playbook playbooks/scale-in.yml -e remove_nodes=web4,db4
+#
+# Lalu (urutan penting):
+#   1. jadikan komentar lagi baris web4 / db4 di inventory/hosts.ini
+#   2. vagrant halt web4 db4     (atau vagrant destroy -f web4 db4)
+#
+# Kenapa db4 tidak boleh sekadar di-halt: cluster tetap menghitung 4 anggota, quorum butuh 3,
+# jadi dengan db4 mati toleransi gagal turun ke 0 (satu node lagi mati = cluster berhenti).
+#
+# Pengaman: node seed (grup db_bootstrap) tidak boleh dikeluarkan, minimal tersisa 2 web dan 3 DB.
+
+- name: Periksa daftar node yang dikeluarkan
+  hosts: controller
+  gather_facts: false
+  vars:
+    scale_in_list: "{{ (remove_nodes | default('')).split(',') | map('trim') | select | list }}"
+  tasks:
+    - name: Validasi remove_nodes
+      ansible.builtin.assert:
+        that:
+          - scale_in_list | length > 0
+          - scale_in_list | difference(groups['webservers'] + groups['dbservers']) | length == 0
+          - scale_in_list | intersect(groups['db_bootstrap']) | length == 0
+          - groups['webservers'] | difference(scale_in_list) | length >= 2
+          - groups['dbservers'] | difference(scale_in_list) | length >= 3
+        fail_msg: >-
+          remove_nodes='{{ remove_nodes | default('') }}' tidak valid. Isi dengan nama host dari grup
+          webservers/dbservers (mis. web4,db4), bukan seed {{ groups['db_bootstrap'] | join(',') }},
+          dan sisakan minimal 2 web + 3 DB.
+        quiet: true
+
+- name: Keluarkan node DB dari InnoDB Cluster
+  hosts: controller
+  gather_facts: false
+  vars:
+    scale_in_list: "{{ (remove_nodes | default('')).split(',') | map('trim') | select | list }}"
+    scale_in_db_ips: "{{ scale_in_list | intersect(groups['dbservers']) | map('extract', hostvars, 'ansible_host') | list }}"
+  tasks:
+    - name: AdminAPI removeInstance dari ctrl
+      ansible.builtin.include_role:
+        name: innodb_cluster
+        tasks_from: remove
+      when: scale_in_db_ips | length > 0
+
+- name: Keluarkan web server dari backend HAProxy (LB satu per satu)
+  hosts: loadbalancers
+  become: true
+  serial: 1
+  vars:
+    scale_in_list: "{{ (remove_nodes | default('')).split(',') | map('trim') | select | list }}"
+    haproxy_exclude_backends: "{{ scale_in_list | intersect(groups['webservers']) }}"
+  roles:
+    - role: haproxy

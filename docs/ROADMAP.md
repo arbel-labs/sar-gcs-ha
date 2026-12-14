@@ -143,10 +143,14 @@ Tujuan: membuktikan infrastruktur sebagai kode.
 # web4 / db4: buka komentar barisnya di ansible/inventory/hosts.ini, lalu
 vagrant up web4 db4
 ./scripts/ctrl.sh ansible-playbook playbooks/site.yml
+
+# mengeluarkan lagi (demo bisa diulang, RAM kembali longgar):
+./scripts/ctrl.sh ansible-playbook playbooks/scale-in.yml -e remove_nodes=web4,db4
+# lalu komentari lagi baris web4/db4 di hosts.ini, dan vagrant halt web4 db4
 ```
 
-- [ ] `site.yml` run kedua → `changed=0`
-- [ ] Uji dari nol: `vagrant destroy -f lb1 lb2 web1 web2 web3 db1 db2 db3` → `vagrant up` → `site.yml`; catat waktu total (ctrl tidak perlu ikut dihancurkan).
+- [x] `site.yml` run kedua → `changed=0`
+- [x] Uji dari nol: `vagrant destroy -f lb1 lb2 web1 web2 web3 db1 db2 db3` → `vagrant up` → `site.yml`; catat waktu total (ctrl tidak perlu ikut dihancurkan).
 
 **Cek lulus:**
 - web4 muncul di backend HAProxy kedua LB (`status.yml`) dan menerima request (`lb_distribution.sh`)

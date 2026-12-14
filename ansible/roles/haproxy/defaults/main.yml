@@ -1,2 +1,4 @@
 ---
 haproxy_stats_port: 8404
+# Web server yang dikeluarkan dari backend walau masih ada di inventory (dipakai playbooks/scale-in.yml).
+haproxy_exclude_backends: []

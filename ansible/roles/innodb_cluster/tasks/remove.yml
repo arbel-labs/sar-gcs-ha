@@ -1,0 +1,16 @@
+---
+# Dipanggil oleh playbooks/scale-in.yml dengan variabel scale_in_db_ips (daftar IP node DB yang dikeluarkan).
+- name: Keluarkan node DB dari cluster (removeInstance)
+  ansible.builtin.command:
+    argv: [mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/remove_instances.js"]
+  environment: "{{ innodb_cluster_env | combine({'JL_REMOVE': scale_in_db_ips | join(',')}) }}"
+  register: ic_remove
+  changed_when: "'[CHANGED]' in ic_remove.stdout"
+  failed_when: ic_remove.rc != 0 or '[FATAL]' in ic_remove.stdout
+
+- name: Hasil removeInstance
+  ansible.builtin.debug:
+    msg: "{{ ic_remove.stdout_lines | select('match', '^\\[') | list }}"
+
+- name: Tampilkan status cluster
+  ansible.builtin.import_tasks: status.yml

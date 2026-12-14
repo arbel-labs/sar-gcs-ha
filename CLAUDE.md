@@ -13,10 +13,9 @@ ditambah lewat inventory + 1 perintah.
 
 ## Status kode
 
-Kode starter untuk semua fase sudah ada, tapi BELUM pernah dijalankan di VM sungguhan.
-Sudah diuji di luar VM: syntax-check semua playbook (ansible-core 2.16, sama dengan di ctrl), render
-template + `haproxy -c` + `keepalived --config-test`, logika skrip AdminAPI (dengan mock MySQL Shell),
-SQL skema + app PHP ke MySQL sungguhan lewat TLS, skrip uji Python, shellcheck.
+Fase 1–5 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
+dari nol dengan satu `site.yml` tanpa error (±14 menit), dan web4/db4 bisa ditambah/dikeluarkan dengan satu
+perintah. Fase 6 (edge mesh, opsional) dan Fase 7 (uji akhir + laporan) belum.
 Tugas utama: jalankan per fase sesuai `docs/ROADMAP.md`, temukan error, perbaiki di role, verifikasi.
 
 Roadmap, checklist, dan "Cek lulus" tiap fase ada di `docs/ROADMAP.md`. Sebelum membuat rencana,
@@ -71,6 +70,7 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
     ansible/playbooks/site.yml         # bangun semuanya (pakai --tags per fase)
     ansible/playbooks/status.yml       # VIP di LB mana, backend HAProxy, status cluster + quorum
     ansible/playbooks/db-recover.yml   # setelah semua VM DB pernah mati bersamaan
+    ansible/playbooks/scale-in.yml     # keluarkan web4/db4 lagi (-e remove_nodes=web4,db4)
     app/                               # PHP: index (dashboard), health, whoami, api/telemetry, db.php
     tests/                             # lb_distribution.sh, probe.py, drone_sim.py, bench.sh
     edge-mesh/                         # Fase 6: batman-adv + ECMP + tc
@@ -84,6 +84,8 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - `./scripts/ctrl.sh ansible-playbook playbooks/site.yml` (semua) · tambah `--check --diff` untuk simulasi
 - `./scripts/ctrl.sh ansible-playbook playbooks/status.yml`
 - `./scripts/ctrl.sh ansible-playbook playbooks/db-recover.yml`
+- `./scripts/ctrl.sh ansible-playbook playbooks/scale-in.yml -e remove_nodes=web4,db4`, lalu komentari lagi
+  web4/db4 di `hosts.ini` dan `vagrant halt web4 db4`
 - Uji dari Windows: `./tests/lb_distribution.sh`, `python tests/probe.py`, `python tests/drone_sim.py`
   (di laptop ini `python` = alias Microsoft Store; pakai `py -X utf8 ...`. `probe.py --duration N` berhenti sendiri,
   cocok untuk dijalankan di background)
@@ -128,6 +130,9 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - Setelah semua VM DB mati bersamaan (laptop restart, `vagrant halt`), Group Replication tidak bisa membentuk
   grup sendiri → jalankan `playbooks/db-recover.yml`.
 - `addInstance` memakai clone: node baru restart sekali dan butuh waktu ±1–2 menit; jangan dibatalkan.
+- db4 jangan sekadar di-halt selama masih anggota cluster (4 anggota, quorum 3 → toleransi gagal 0). Keluarkan
+  dulu dengan `playbooks/scale-in.yml`. Dengan 11 VM menyala, RAM host tinggal ±0,5 GB.
+- Jam VM tidak disinkronkan NTP (hanya VirtualBox Guest Additions); timestamp antar node bisa selisih ±1 s.
 - WSL2 aktif membuat VirtualBox berjalan di atas Hyper-V (mode NEM, lebih lambat; di laptop ini boot tetap OK).
   Kalau VM gagal boot, cek ini dulu.
 - `vagrant.exe` di Windows merusak tanda kutip ganda di dalam `vagrant ssh -c`. `scripts/ctrl.sh` karena itu

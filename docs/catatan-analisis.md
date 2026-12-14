@@ -98,6 +98,25 @@ selesai satu fase (Claude Code diminta mencatat di sini).
   web server tidak menyalin data apa pun.
 - **Version mismatch.** Server, Shell, dan Router diambil dari satu repo resmi MySQL. Shell/Router boleh
   lebih baru dari server, tidak boleh lebih lama.
+- **Bangun ulang dari nol terbukti (Fase 5).** 8 VM dihapus (`vagrant destroy`), lalu `vagrant up` (391 s) +
+  satu `site.yml` (466 s) → lab utuh lagi dalam ±14 menit, tanpa satu pun error atau perbaikan manual; run kedua
+  `changed=0`. Inilah arti "infrastruktur sebagai kode": kalau server rusak, server tidak diperbaiki satu per
+  satu, tapi dibuat ulang dari resep. Ibarat rumah prefab: kalau satu modul rusak, pasang modul baru dari cetakan
+  yang sama, bukan menambal. Detail: `docs/hasil/fase5-scaleout.md`.
+- **Scale-out satu perintah (Fase 5).** Buka komentar web4 + db4 di inventory → `vagrant up web4 db4` (111 s) →
+  satu `site.yml` (319 s). Ansible sendiri yang menentukan apa yang perlu diubah: node baru dipasang penuh,
+  node lama hanya mendapat `/etc/hosts` baru, kedua LB mendapat baris `server web4` lalu HAProxy di-**reload**
+  (bukan restart), dan ctrl menjalankan `addInstance` db4. Selama itu 1438 request ke VIP: **0 gagal**.
+  Ibarat menambah kasir di supermarket yang sedang ramai: kasir baru dipasang, antrian lama tidak dibubarkan.
+- **Reload vs restart HAProxy.** Reload menyalakan proses HAProxy baru dengan konfigurasi baru, lalu proses lama
+  menyelesaikan koneksi yang sedang berjalan sebelum berhenti. Karena itu menambah backend tidak memutus klien.
+  web4 baru menerima request ±2 s setelah reload: health check harus lolos 2 kali (`rise 2`, `inter 2s`) dulu.
+- **Scale-in juga harus otomatis.** `playbooks/scale-in.yml -e remove_nodes=web4,db4` mengeluarkan db4 dari cluster
+  (`removeInstance`, primary dipindah dulu kalau db4 sedang primary) dan membuang web4 dari backend kedua LB.
+  Kenapa tidak cukup mematikan VM db4? Cluster tetap mencatat 4 anggota, quorum tetap 3; dengan db4 mati, sisa
+  3 node tidak punya cadangan lagi (toleransi gagal 0). Ibarat anggota rapat yang pulang tanpa pamit: kuorum
+  tetap dihitung dari daftar hadir lama, jadi satu orang lagi keluar rapat langsung tidak sah.
+  Pengaman di playbook: seed db1 tidak boleh dikeluarkan, minimal tersisa 2 web dan 3 DB.
 
 ## Database HA (P11)
 
@@ -140,6 +159,20 @@ selesai satu fase (Claude Code diminta mencatat di sini).
   berhak membuka rapat lagi sampai ada yang menunjuk ketua (node dengan catatan rapat paling lengkap).
 - **Baca vs tulis terbukti terpisah.** Dashboard: primary (tulis) = db1, pembaca (port 6447) = db2. Beban baca
   bisa disebar ke SECONDARY, tulis tetap satu pintu.
+- **Node baru bisa langsung jadi primary (Fase 5).** Dengan 4 node, primary db1 dimatikan saat drone menulis:
+  yang terpilih justru **db4**, node yang baru ditambahkan beberapa menit sebelumnya. Clone membuat db4 punya
+  data yang sama persis, jadi ia setara dengan anggota lama. Hasilnya sama dengan Fase 4: 2 dari 582 tulis gagal,
+  web 0 gagal, db1 rejoin sendiri ±6,5 s, data di 4 node identik (580 baris, GTID sama).
+- **Router tidak perlu di-restart saat node DB bertambah.** Router di web1–web3 di-bootstrap sebelum db4 ada,
+  tapi langsung ikut mengirim baca ke db4. Router membaca ulang daftar anggota dari metadata cluster secara
+  berkala (*metadata cache*), bukan dari file konfigurasi statis.
+- **Pindah primary terencana tetap ada jeda kecil.** Saat `scale-in.yml` memindahkan primary dari db4 ke db1,
+  2 tulis gagal dengan error `--read-only`: db4 sudah berhenti menerima tulis, tapi Router belum membaca ulang
+  metadata (±0,5 s). Klien yang menerima error cukup mengirim ulang.
+- **Round robin adil secara total, bukan per klien.** Di skenario gabungan, probe 159 kali dilayani web4 dan
+  hanya 2 kali oleh web3. Kalau digabung dengan request drone_sim, tiap web dapat tepat 195. Sebabnya: tiap
+  0,5 s ada tepat 4 request (3 drone + 1 probe) dan ada 4 web, jadi giliran probe selalu jatuh di posisi yang
+  sama. Ibarat 4 kasir dan rombongan 4 orang yang selalu antre dengan urutan sama: orang ke-4 selalu ke kasir 4.
 - **report_host.** Node mengumumkan alamatnya ke anggota lain. Tanpa `report_host`, Ubuntu bisa
   mengumumkan 127.0.1.1 dan node lain gagal menghubunginya.
 
@@ -164,3 +197,7 @@ selesai satu fase (Claude Code diminta mencatat di sini).
 - `vagrant halt` memaksa mati VM 1 GB (db1–3, ctrl) setelah 60 s, padahal MySQL sudah berhenti bersih ±7 s.
   Bisa dinaikkan dengan `config.vm.graceful_halt_timeout` di Vagrantfile; penyebab lambatnya tahap power off
   belum diketahui (terjadi setelah journal berhenti mencatat).
+- Sinkronisasi jam dengan NTP (chrony/timesyncd) di role common. Sekarang jam VM hanya disamakan VirtualBox
+  Guest Additions, sehingga timestamp antar node bisa selisih ±1 s dan pengukuran lintas node hanya perkiraan.
+- Mengurangi tulis gagal saat pindah primary: aplikasi mengirim ulang otomatis (retry) sekali bila menerima error
+  `read-only` / `gone away`, atau menurunkan TTL metadata Router.
