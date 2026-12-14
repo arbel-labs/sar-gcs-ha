@@ -1,0 +1,7 @@
+---
+# Dipanggil oleh playbooks/db-recover.yml: hidupkan lagi cluster, rejoin node, tampilkan status.
+- name: Pastikan cluster aktif dan node kembali bergabung
+  ansible.builtin.import_tasks: cluster.yml
+
+- name: Tampilkan status cluster
+  ansible.builtin.import_tasks: status.yml

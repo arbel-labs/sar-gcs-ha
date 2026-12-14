@@ -1,0 +1,47 @@
+# Dikelola Ansible (role keepalived) — jangan edit manual.
+global_defs {
+    router_id {{ inventory_hostname }}
+    enable_script_security
+    script_user root
+}
+
+# Cek HAProxy lewat HTTP (monitor-uri /lb-health), bukan cuma cek prosesnya ada.
+# Gagal 2x berturut-turut → priority node ini turun {{ keepalived_check_weight | abs }}.
+vrrp_script chk_haproxy {
+    script "/usr/bin/curl -fsS -o /dev/null --max-time 1 http://127.0.0.1/lb-health"
+    interval 2
+    timeout 2
+    fall 2
+    rise 2
+    weight {{ keepalived_check_weight }}
+}
+
+vrrp_instance VI_WEB {
+    # Dua-duanya BACKUP; yang priority-nya lebih tinggi otomatis jadi MASTER (preempt).
+    state BACKUP
+    interface {{ lab_interface }}
+    virtual_router_id {{ keepalived_vrid }}
+    priority {{ keepalived_priority }}
+    advert_int 1
+
+    # VRRP unicast: advert dikirim langsung ke LB pasangan (lebih andal daripada multicast).
+    unicast_src_ip {{ ansible_host }}
+    unicast_peer {
+{% for peer in groups['loadbalancers'] if peer != inventory_hostname %}
+        {{ hostvars[peer]['ansible_host'] }}
+{% endfor %}
+    }
+
+    authentication {
+        auth_type PASS
+        auth_pass {{ keepalived_auth_pass }}
+    }
+
+    virtual_ipaddress {
+        {{ vip_address }}/{{ lab_prefix }} dev {{ lab_interface }}
+    }
+
+    track_script {
+        chk_haproxy
+    }
+}

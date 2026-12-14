@@ -1,0 +1,5 @@
+---
+- name: Restart mysqlrouter
+  ansible.builtin.systemd:
+    name: mysqlrouter
+    state: restarted

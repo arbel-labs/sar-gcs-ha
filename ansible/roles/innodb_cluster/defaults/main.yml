@@ -1,0 +1,14 @@
+---
+# Environment untuk skrip AdminAPI (mysqlsh) di folder files/.
+# Password hanya lewat environment, tidak pernah lewat argumen perintah.
+# Catatan: jangan jalankan playbook dengan -vvv saat demo, karena mode itu bisa menampilkan environment.
+innodb_cluster_env:
+  JL_CLUSTER_NAME: "{{ mysql_cluster_name }}"
+  JL_ADMIN_USER: "{{ mysql_cluster_admin }}"
+  JL_ADMIN_PASSWORD: "{{ mysql_cluster_admin_password }}"
+  JL_SEED: "{{ hostvars[groups['db_bootstrap'][0]]['ansible_host'] }}"
+  JL_MEMBERS: "{{ groups['dbservers'] | map('extract', hostvars, 'ansible_host') | join(',') }}"
+  JL_APP_DB: "{{ app_db_name }}"
+  JL_APP_USER: "{{ app_db_user }}"
+  JL_APP_PASSWORD: "{{ app_db_password }}"
+  JL_APP_HOST: "{{ app_db_host_pattern }}"

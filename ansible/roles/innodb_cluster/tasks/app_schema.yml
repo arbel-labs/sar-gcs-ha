@@ -1,0 +1,12 @@
+---
+- name: Buat database, tabel telemetry, dan user aplikasi di PRIMARY
+  ansible.builtin.command:
+    argv: [mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/app_schema.js"]
+  environment: "{{ innodb_cluster_env }}"
+  register: ic_schema
+  changed_when: "'[CHANGED]' in ic_schema.stdout"
+  failed_when: ic_schema.rc != 0 or '[FATAL]' in ic_schema.stdout
+
+- name: Hasil app_schema
+  ansible.builtin.debug:
+    msg: "{{ ic_schema.stdout_lines | select('match', '^\\[') | list }}"

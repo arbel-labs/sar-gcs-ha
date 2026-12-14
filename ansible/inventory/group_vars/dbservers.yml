@@ -1,0 +1,6 @@
+---
+# server_id unik diambil dari oktet terakhir IP (db1 = 31, db2 = 32, ...).
+mysql_server_id: "{{ ansible_host.split('.')[-1] | int }}"
+
+# Hemat RAM untuk VM 1 GB.
+mysql_innodb_buffer_pool_size: 128M

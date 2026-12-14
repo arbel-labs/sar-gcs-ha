@@ -1,0 +1,24 @@
+# Dikelola Ansible (role mysql_server) — jangan edit manual.
+# Dibaca setelah mysqld.cnf bawaan (urutan abjad), jadi nilai di sini menimpa default.
+[mysqld]
+server_id                = {{ mysql_server_id }}
+bind-address             = 0.0.0.0
+mysqlx-bind-address      = 0.0.0.0
+# Alamat yang diumumkan ke anggota cluster lain. WAJIB IP lab, bukan hostname
+# (Ubuntu memetakan hostname ke 127.0.1.1).
+report_host              = {{ ansible_host }}
+
+# Syarat Group Replication / InnoDB Cluster
+log_bin                  = binlog
+gtid_mode                = ON
+enforce_gtid_consistency = ON
+log_replica_updates      = ON
+# Sudah default ROW dan berstatus deprecated, ditulis eksplisit karena diminta modul P11.
+binlog_format            = ROW
+disabled_storage_engines = "MyISAM,BLACKHOLE,FEDERATED,ARCHIVE,MEMORY"
+
+# Hemat memori untuk VM lab
+innodb_buffer_pool_size  = {{ mysql_innodb_buffer_pool_size }}
+# Variabel plugin Group Replication pakai awalan loose- supaya mysqld tidak error saat
+# plugin belum dimuat. Default-nya 1 GB, terlalu besar untuk VM 1 GB.
+loose-group_replication_message_cache_size = 134217728

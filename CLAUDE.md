@@ -1,0 +1,126 @@
+# CLAUDE.md
+
+Project akhir Jaringan Komputer Lanjut: backend GCS (ground control station) untuk drone SAR yang
+high-availability dan dibangun otomatis. Gabungan materi:
+
+- P8: load balancing infrastruktur (LB → beberapa web PHP → database)
+- P9: load balancing wireless mesh (batman-adv + ECMP) → folder `edge-mesh/`, opsional (Fase 6)
+- P10: HA load balancer (Keepalived VRRP + VIP + HAProxy) + provisioning web dengan Ansible
+- P11: HA database (MySQL InnoDB Cluster single-primary) + provisioning dengan Ansible
+
+Target akhir: layanan tetap jalan walau 1 LB, 1 web, atau 1 DB mati, dan node baru (web/DB) cukup
+ditambah lewat inventory + 1 perintah.
+
+## Status kode
+
+Kode starter untuk semua fase sudah ada, tapi BELUM pernah dijalankan di VM sungguhan.
+Sudah diuji di luar VM: syntax-check semua playbook (ansible-core 2.16, sama dengan di ctrl), render
+template + `haproxy -c` + `keepalived --config-test`, logika skrip AdminAPI (dengan mock MySQL Shell),
+SQL skema + app PHP ke MySQL sungguhan lewat TLS, skrip uji Python, shellcheck.
+Tugas utama: jalankan per fase sesuai `docs/ROADMAP.md`, temukan error, perbaiki di role, verifikasi.
+
+Roadmap, checklist, dan "Cek lulus" tiap fase ada di `docs/ROADMAP.md`. Sebelum membuat rencana,
+baca bagian fase yang sedang dikerjakan.
+
+## Lingkungan
+
+- Host: Windows 10 + VirtualBox + Vagrant. Claude Code jalan di Windows (shell: Git Bash).
+- VM: Ubuntu Server 24.04 (box `bento/ubuntu-24.04`), semua didefinisikan di `Vagrantfile`; ctrl dinyalakan duluan.
+- Ansible tidak bisa jadi control node di Windows. Semua perintah Ansible dijalankan di VM `ctrl` lewat
+  `scripts/ctrl.sh` (repo ter-mount di ctrl sebagai `/vagrant`, perintah dijalankan dari `/vagrant/ansible`).
+- Jaringan lab 192.168.10.0/24 (Vagrant `private_network`). Laptop host = 192.168.10.1, jadi `curl` dan
+  `python tests/...` ke VIP bisa langsung dari Windows.
+- Di VM: `enp0s3` = NAT bawaan Vagrant (10.0.2.15, sama di semua VM, jangan dipakai), `enp0s8` = jaringan lab.
+  Role mendeteksi kartu lab otomatis lewat variabel `lab_interface`.
+- Rahasia ada di `.lab/` (tidak ikut git; Read diblokir lewat `.claude/settings.json`): `vault_pass` dan SSH key
+  ctrl. Dibuat otomatis oleh `scripts/provision-ctrl.sh`, bersama `ansible/inventory/group_vars/all/vault.yml`
+  (terenkripsi, aman di-commit).
+
+## Rencana IP
+
+Sumber kebenaran: `ansible/inventory/hosts.ini` (harus sama dengan tabel `NODES` di `Vagrantfile`).
+
+| Host | IP | Peran |
+|---|---|---|
+| VIP | 192.168.10.10 | Virtual IP Keepalived, alamat yang dipakai client |
+| lb1 | 192.168.10.11 | HAProxy + Keepalived, MASTER (priority 150) |
+| lb2 | 192.168.10.12 | HAProxy + Keepalived, BACKUP (priority 100) |
+| web1–web3 | 192.168.10.21–23 | Apache + PHP + MySQL Router lokal |
+| web4 | 192.168.10.24 | node tambahan untuk demo scale-out (`autostart: false`) |
+| db1–db3 | 192.168.10.31–33 | MySQL InnoDB Cluster (single-primary), db1 = seed |
+| db4 | 192.168.10.34 | node tambahan untuk demo scale-out (`autostart: false`) |
+| ctrl | 192.168.10.40 | Ansible controller + MySQL Shell (AdminAPI) |
+
+Sengaja beda dari modul: P10 dan P11 sama-sama memakai .10 dan .21–.24 untuk peran yang berbeda.
+MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi titik mati tunggal.
+
+## Struktur repo
+
+    Vagrantfile                        # semua VM, RAM per VM
+    scripts/                           # provision-ctrl.sh, provision-node.sh, ctrl.sh
+    ansible/ansible.cfg
+    ansible/inventory/hosts.ini        # IP + grup (loadbalancers, webservers, dbservers, db_bootstrap, controller)
+    ansible/inventory/group_vars/      # SENGAJA di dalam inventory/ supaya terbaca dari playbook mana pun
+    ansible/roles/                     # common, webserver, app, haproxy, keepalived,
+                                       # mysql_repo, mysql_server, innodb_cluster, mysql_router
+    ansible/roles/innodb_cluster/files/*.js   # skrip AdminAPI, dijalankan mysqlsh dari ctrl
+    ansible/playbooks/site.yml         # bangun semuanya (pakai --tags per fase)
+    ansible/playbooks/status.yml       # VIP di LB mana, backend HAProxy, status cluster + quorum
+    ansible/playbooks/db-recover.yml   # setelah semua VM DB pernah mati bersamaan
+    app/                               # PHP: index (dashboard), health, whoami, api/telemetry, db.php
+    tests/                             # lb_distribution.sh, probe.py, drone_sim.py, bench.sh
+    edge-mesh/                         # Fase 6: batman-adv + ECMP + tc
+    docs/                              # ROADMAP.md, catatan-analisis.md, topologi.svg, hasil/
+
+## Perintah (dari Git Bash di root repo)
+
+- VM: `vagrant up`, `vagrant up web4 db4`, `vagrant status`, `vagrant halt`
+- `./scripts/ctrl.sh ansible all -m ping`
+- `./scripts/ctrl.sh ansible-playbook playbooks/site.yml --tags common,web,haproxy` (tag per fase: lihat ROADMAP)
+- `./scripts/ctrl.sh ansible-playbook playbooks/site.yml` (semua) · tambah `--check --diff` untuk simulasi
+- `./scripts/ctrl.sh ansible-playbook playbooks/status.yml`
+- `./scripts/ctrl.sh ansible-playbook playbooks/db-recover.yml`
+- Uji dari Windows: `./tests/lb_distribution.sh`, `python tests/probe.py`, `python tests/drone_sim.py`
+- Benchmark (di ctrl): `./scripts/ctrl.sh bash /vagrant/tests/bench.sh <label>`
+- Log di VM: `vagrant ssh lb1 -c "sudo journalctl -u keepalived -n 50 --no-pager"`
+
+## Aturan kerja
+
+1. Satu fase per sesi, ikuti `docs/ROADMAP.md`. Mulai dengan rencana; ubah file setelah rencana disetujui.
+2. Semua konfigurasi server lewat Ansible (role + template Jinja2). Perbaikan manual di VM hanya untuk
+   debugging, lalu pindahkan ke role.
+3. Playbook harus idempotent: run kedua → `changed=0`. Skrip AdminAPI mencetak penanda `[OK]`, `[CHANGED]`,
+   `[WARN]`, `[FATAL]` yang dibaca `changed_when`/`failed_when` — pertahankan pola ini.
+4. IP dan hostname diambil dari inventory (`hostvars[host]['ansible_host']`), jangan dari
+   `ansible_default_ipv4` (isinya IP NAT 10.0.2.15).
+5. Rahasia hanya di vault. Jangan membaca isi `.lab/`, jangan menampilkan password, jangan commit rahasia.
+   Jangan jalankan playbook dengan `-vvv` (environment berisi password bisa tampil); kalau perlu melihat output
+   task yang disembunyikan `no_log`, pakai `-e debug_secrets=true` dan beri tahu saya dulu.
+6. Pekerjaan baru dianggap selesai setelah semua "Cek lulus" fase terkait dijalankan dan output-nya ditunjukkan.
+7. Setiap konfigurasi baru dijelaskan dengan bahasa sederhana, alasan, dan analogi (saya harus presentasi dan
+   menjawab pertanyaan dosen). Poin pentingnya dicatat di `docs/catatan-analisis.md`.
+8. Penjelasan dalam bahasa Indonesia. Jangan jalankan `vagrant destroy` atau menghapus file tanpa konfirmasi.
+
+## Jebakan yang sudah diketahui
+
+- Line ending: semua file harus LF (`.gitattributes`, `.editorconfig`, `.vscode/settings.json` sudah diatur).
+  File CRLF dari Windows bikin skrip bash dan config error di Linux.
+- group_vars ada di `ansible/inventory/group_vars/`. Kalau dipindah ke `ansible/group_vars/`, variabel tidak
+  terbaca oleh playbook di `ansible/playbooks/`.
+- Keepalived: weight -60. Rumusnya: priority lb1 150 - 60 = 90 < 100 (lb2) → VIP pindah. Dengan -30,
+  150 - 30 = 120 > 100 → VIP tidak pindah walau HAProxy lb1 mati. `auth_pass` maksimal 8 karakter.
+- HAProxy: template divalidasi `haproxy -c` sebelum dipasang; LB di-update satu per satu (`serial: 1`).
+  `health.php` sengaja tidak menyentuh DB (kalau DB down, web tidak boleh ikut dianggap DOWN).
+- Ubuntu memetakan hostname ke 127.0.1.1 di `/etc/hosts`. `report_host` = IP lab di `zz-cluster.cnf` dan role
+  common membersihkan `/etc/hosts`. Kalau baris itu muncul lagi setelah `vagrant reload`, jalankan `--tags common`.
+- MySQL Server, Shell, Router dari repo resmi MySQL (`mysql-8.4-lts` + `mysql-tools`). Shell/Router boleh lebih
+  baru dari server, tidak boleh lebih lama. Kalau `apt update` error EXPKEYSIG/NO_PUBKEY untuk repo.mysql.com,
+  hapus `/etc/apt/keyrings/mysql.asc` di node itu lalu jalankan ulang `--tags db` (kunci diunduh ulang).
+- VM DB 1 GB: `innodb_buffer_pool_size` 128M dan `group_replication_message_cache_size` 128 MB (default 1 GB).
+- PHP konek ke Router lewat `127.0.0.1` port 6446 (tulis) / 6447 (baca) dengan TLS, karena akun MySQL 8.4 memakai
+  `caching_sha2_password`. Jangan pakai `localhost` (itu socket lokal, tidak lewat Router).
+- Setelah semua VM DB mati bersamaan (laptop restart, `vagrant halt`), Group Replication tidak bisa membentuk
+  grup sendiri → jalankan `playbooks/db-recover.yml`.
+- `addInstance` memakai clone: node baru restart sekali dan butuh waktu ±1–2 menit; jangan dibatalkan.
+- WSL2 aktif membuat VirtualBox berjalan di atas Hyper-V (lebih lambat). Kalau VM gagal boot, cek ini dulu.
+- Fase 6: ECMP butuh `net.ipv4.fib_multipath_hash_policy=1` (hash L4), kalau tidak semua flow lewat satu jalur.

@@ -1,0 +1,17 @@
+# Vagrant (berisi private key tiap VM)
+.vagrant/
+
+# Rahasia lab: password vault + SSH key ctrl. JANGAN di-commit.
+.lab/
+
+# Ansible
+*.retry
+
+# Python
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp

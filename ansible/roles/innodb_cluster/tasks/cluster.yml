@@ -1,0 +1,24 @@
+---
+- name: Pastikan cluster ada (createCluster / rebootClusterFromCompleteOutage)
+  ansible.builtin.command:
+    argv: [mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/ensure_cluster.js"]
+  environment: "{{ innodb_cluster_env }}"
+  register: ic_ensure
+  changed_when: "'[CHANGED]' in ic_ensure.stdout"
+  failed_when: ic_ensure.rc != 0 or '[FATAL]' in ic_ensure.stdout
+
+- name: Hasil ensure_cluster
+  ansible.builtin.debug:
+    msg: "{{ ic_ensure.stdout_lines | select('match', '^\\[') | list }}"
+
+- name: Tambah node baru (addInstance + clone) dan rejoin node yang keluar
+  ansible.builtin.command:
+    argv: [mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/members.js"]
+  environment: "{{ innodb_cluster_env }}"
+  register: ic_members
+  changed_when: "'[CHANGED]' in ic_members.stdout"
+  failed_when: ic_members.rc != 0 or '[FATAL]' in ic_members.stdout
+
+- name: Hasil members
+  ansible.builtin.debug:
+    msg: "{{ ic_members.stdout_lines | select('match', '^\\[') | list }}"

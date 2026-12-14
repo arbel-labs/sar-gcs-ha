@@ -1,0 +1,25 @@
+---
+- name: Install HAProxy
+  ansible.builtin.apt:
+    name: haproxy
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# Daftar backend dibuat dari grup [webservers]. Tambah web4 di inventory → otomatis masuk di sini.
+- name: Konfigurasi HAProxy (divalidasi dengan haproxy -c sebelum dipasang)
+  ansible.builtin.template:
+    src: haproxy.cfg.j2
+    dest: /etc/haproxy/haproxy.cfg
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+    validate: haproxy -c -f %s
+  notify: Reload haproxy
+
+- name: HAProxy aktif dan jalan saat boot
+  ansible.builtin.systemd:
+    name: haproxy
+    state: started
+    enabled: true

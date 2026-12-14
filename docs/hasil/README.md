@@ -1,0 +1,16 @@
+# Hasil pengujian
+
+Simpan semua bukti di folder ini supaya laporan tinggal mengutip.
+
+Penamaan: `fase<N>-<skenario>.<ext>`, misalnya:
+
+- `fase2-benchmark.md` — ringkasan `tests/bench.sh` (skenario A/B/C ala P8)
+- `fase3-keepalived-lb1-mati.csv` — output `python tests/probe.py --csv ...`
+- `fase3-failover.md` — tabel detik gangguan 5 skenario P10
+- `fase4-primary-mati.csv` — output `python tests/drone_sim.py --csv ...`
+- `fase5-scaleout.md` — waktu provisioning web4/db4, output `status.yml`
+- `fase6-ecmp-*.txt` — output `edge-mesh/measure.sh`
+- `screenshot/` — tangkapan layar dashboard, stats HAProxy, terminal
+
+Untuk tiap skenario, catat: waktu mulai, aksi yang dilakukan (perintah persis), hasil yang diharapkan,
+hasil yang terjadi, dan angka (detik gangguan, request gagal).

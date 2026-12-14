@@ -1,0 +1,40 @@
+---
+- name: Update cache apt
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Paket dasar
+  ansible.builtin.apt:
+    name:
+      - curl
+      - ca-certificates
+      - gnupg
+      - vim
+      - net-tools
+      - iputils-ping
+      - tcpdump
+      - jq
+    state: present
+
+- name: Zona waktu {{ timezone }}
+  community.general.timezone:
+    name: "{{ timezone }}"
+
+# Urutan sengaja: daftarkan IP lab dulu, baru hapus baris 127.0.x.1,
+# supaya sudo tidak sempat gagal me-resolve hostname.
+- name: Daftarkan semua node lab di /etc/hosts
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} LAB JARKOM (dikelola Ansible)"
+    block: |
+      {% for h in groups['all'] | sort %}
+      {{ hostvars[h]['ansible_host'] }} {{ h }}
+      {% endfor %}
+      {{ vip_address }} vip
+
+- name: Hapus pemetaan hostname ke 127.0.1.1 / 127.0.2.1 (bikin Group Replication salah alamat)
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^127\.0\.[12]\.1\s'
+    state: absent

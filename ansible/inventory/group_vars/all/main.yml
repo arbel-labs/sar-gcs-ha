@@ -1,0 +1,39 @@
+---
+# Variabel global lab. IP tiap host ada di inventory/hosts.ini.
+# Password ada di vault.yml (terenkripsi, dibuat otomatis oleh scripts/provision-ctrl.sh).
+#
+# Catatan: group_vars SENGAJA diletakkan di dalam folder inventory/ supaya selalu terbaca,
+# dari playbook di folder mana pun.
+
+lab_prefix: 24
+vip_address: 192.168.10.10
+timezone: Asia/Jakarta
+
+# Kartu jaringan lab dideteksi otomatis dari IP ansible_host (di Vagrant biasanya enp0s8).
+# enp0s3 adalah NAT bawaan Vagrant (IP 10.0.2.15, sama di semua VM) — jangan dipakai.
+lab_interface: >-
+  {{ ansible_facts.interfaces
+     | map('regex_replace', '-', '_')
+     | map('extract', ansible_facts)
+     | selectattr('ipv4', 'defined')
+     | selectattr('ipv4.address', 'equalto', ansible_host)
+     | map(attribute='device')
+     | list | first | default('enp0s8') }}
+
+# Lokasi kode aplikasi di ctrl (repo ter-mount di /vagrant).
+app_src_dir: /vagrant/app
+
+# --- MySQL / InnoDB Cluster ---
+mysql_apt_components: [mysql-8.4-lts, mysql-tools]
+mysql_cluster_name: ClusterJarkom
+mysql_cluster_admin: clusteradmin
+mysql_cluster_admin_password: "{{ vault_mysql_cluster_admin_password }}"
+
+# --- Aplikasi ---
+app_db_name: gcs
+app_db_user: gcsapp
+app_db_password: "{{ vault_app_db_password }}"
+# MySQL Router di tiap web server meneruskan login aplikasi dari IP lab web server itu.
+app_db_host_pattern: "192.168.10.%"
+router_rw_port: 6446
+router_ro_port: 6447

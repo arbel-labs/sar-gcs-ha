@@ -1,0 +1,60 @@
+---
+# Root MySQL dibiarkan tanpa password → login lewat socket (auth_socket) sebagai root OS.
+- name: Install MySQL Server + MySQL Shell (repo resmi MySQL)
+  ansible.builtin.apt:
+    name:
+      - mysql-server
+      - mysql-shell
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+
+- name: Konfigurasi syarat InnoDB Cluster (zz-cluster.cnf)
+  ansible.builtin.template:
+    src: zz-cluster.cnf.j2
+    dest: /etc/mysql/mysql.conf.d/zz-cluster.cnf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart mysql
+
+- name: MySQL aktif dan jalan saat boot
+  ansible.builtin.systemd:
+    name: mysql
+    state: started
+    enabled: true
+
+- name: Terapkan konfigurasi sekarang (restart kalau berubah)
+  ansible.builtin.meta: flush_handlers
+
+- name: Tunggu MySQL siap di {{ ansible_host }}:3306
+  ansible.builtin.wait_for:
+    host: "{{ ansible_host }}"
+    port: 3306
+    timeout: 120
+
+- name: Cek akun {{ mysql_cluster_admin }}
+  ansible.builtin.command:
+    argv:
+      - mysql
+      - -uroot
+      - -NBe
+      - "SELECT COUNT(*) FROM mysql.user WHERE user = '{{ mysql_cluster_admin }}' AND host = '%'"
+  register: mysql_admin_exists
+  changed_when: false
+
+# sql_log_bin = 0: akun dibuat lokal saja (tidak masuk binlog), supaya tidak jadi
+# "errant transaction" saat node bergabung ke cluster.
+- name: Buat akun {{ mysql_cluster_admin }} untuk AdminAPI
+  ansible.builtin.command:
+    argv: [mysql, -uroot]
+    stdin: |
+      SET SESSION sql_log_bin = 0;
+      CREATE USER '{{ mysql_cluster_admin }}'@'%' IDENTIFIED BY '{{ mysql_cluster_admin_password }}';
+      GRANT ALL PRIVILEGES ON *.* TO '{{ mysql_cluster_admin }}'@'%' WITH GRANT OPTION;
+      SET SESSION sql_log_bin = 1;
+  when: mysql_admin_exists.stdout | int == 0
+  changed_when: true
+  no_log: "{{ not (debug_secrets | default(false) | bool) }}"

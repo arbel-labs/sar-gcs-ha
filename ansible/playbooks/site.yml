@@ -1,0 +1,59 @@
+---
+# Membangun seluruh lab. Bisa dijalankan per bagian dengan --tags (lihat README / docs/ROADMAP.md):
+#   common      → semua node (Fase 1)
+#   web         → Apache + PHP + kode aplikasi (Fase 2)
+#   haproxy     → load balancer (Fase 2)
+#   keepalived  → VIP / VRRP (Fase 3)
+#   db          → repo MySQL, MySQL Server, InnoDB Cluster (Fase 4)
+#   router      → MySQL Router di web server (Fase 4)
+#   app         → hanya deploy ulang kode aplikasi
+#
+# Contoh dari Windows:  ./scripts/ctrl.sh ansible-playbook playbooks/site.yml --tags common,web,haproxy
+
+- name: Dasar untuk semua node
+  hosts: all
+  become: true
+  roles:
+    - role: common
+      tags: [common]
+
+- name: Repo APT MySQL (DB untuk server, web untuk Router, ctrl untuk MySQL Shell)
+  hosts: dbservers:webservers:controller
+  become: true
+  roles:
+    - role: mysql_repo
+      tags: [db, router]
+
+- name: MySQL Server di node DB
+  hosts: dbservers
+  become: true
+  roles:
+    - role: mysql_server
+      tags: [db]
+
+- name: InnoDB Cluster (AdminAPI dijalankan dari ctrl)
+  hosts: controller
+  roles:
+    - role: innodb_cluster
+      tags: [db, cluster]
+
+- name: Web server, MySQL Router, dan aplikasi
+  hosts: webservers
+  become: true
+  roles:
+    - role: webserver
+      tags: [web]
+    - role: mysql_router
+      tags: [router]
+    - role: app
+      tags: [web, app]
+
+- name: Load balancer (satu per satu supaya tidak mati bersamaan)
+  hosts: loadbalancers
+  become: true
+  serial: 1
+  roles:
+    - role: haproxy
+      tags: [haproxy]
+    - role: keepalived
+      tags: [keepalived]

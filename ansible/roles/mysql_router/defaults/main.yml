@@ -1,0 +1,5 @@
+---
+mysql_router_package: mysql-router-community
+# Node DB yang dihubungi saat bootstrap. Kalau node ini SECONDARY, bootstrap otomatis
+# diarahkan ke PRIMARY.
+router_bootstrap_host: "{{ hostvars[groups['db_bootstrap'][0]]['ansible_host'] }}"

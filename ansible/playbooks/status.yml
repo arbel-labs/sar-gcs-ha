@@ -1,0 +1,44 @@
+---
+# Ringkasan kondisi lab untuk demo dan verifikasi:
+#   - LB mana yang memegang VIP
+#   - status tiap server backend di HAProxy (UP/DOWN)
+#   - status InnoDB Cluster + hitungan quorum
+#
+#   ./scripts/ctrl.sh ansible-playbook playbooks/status.yml
+- name: Status load balancer
+  hosts: loadbalancers
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Alamat IP di kartu jaringan lab
+      ansible.builtin.command:
+        argv: [ip, -4, -br, addr, show, "{{ lab_interface }}"]
+      register: lb_ip
+      changed_when: false
+
+    - name: Status backend HAProxy (dari halaman stats CSV)
+      ansible.builtin.shell: >-
+        set -o pipefail;
+        curl -fsS "http://127.0.0.1:{{ haproxy_stats_port }}/stats;csv" |
+        awk -F, '$1 == "be_web" && $2 != "BACKEND" { printf "%s=%s ", $2, $18 }'
+      args:
+        executable: /bin/bash
+      register: lb_backends
+      changed_when: false
+      failed_when: false
+
+    - name: Ringkasan
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}:
+          {{ 'MEMEGANG VIP ' ~ vip_address if (vip_address ~ '/') in lb_ip.stdout else 'standby (tidak memegang VIP)' }}
+          | backend: {{ lb_backends.stdout | default('') | trim if lb_backends.rc == 0 else 'HAProxy tidak menjawab' }}
+
+- name: Status InnoDB Cluster
+  hosts: controller
+  gather_facts: false
+  tasks:
+    - name: Ambil status cluster
+      ansible.builtin.include_role:
+        name: innodb_cluster
+        tasks_from: status

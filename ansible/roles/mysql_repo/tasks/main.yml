@@ -1,0 +1,37 @@
+---
+# Server, Shell, dan Router diambil dari SATU sumber (repo resmi MySQL) supaya versinya sejalan.
+- name: Folder keyring apt
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Kunci GPG repo MySQL
+  block:
+    - name: Unduh kunci GPG dari repo.mysql.com
+      ansible.builtin.get_url:
+        url: "{{ mysql_gpg_key_url }}"
+        dest: "{{ mysql_gpg_key_path }}"
+        mode: "0644"
+  rescue:
+    - name: Unduh kunci GPG dari keyserver Ubuntu (cadangan)
+      ansible.builtin.get_url:
+        url: "{{ mysql_gpg_key_fallback_url }}"
+        dest: "{{ mysql_gpg_key_path }}"
+        mode: "0644"
+
+- name: Daftarkan repo APT MySQL ({{ mysql_apt_components | join(', ') }})
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/mysql.list
+    content: |
+      # Dikelola Ansible (role mysql_repo)
+      deb [signed-by={{ mysql_gpg_key_path }}] http://repo.mysql.com/apt/ubuntu/ {{ ansible_facts['distribution_release'] }} {{ mysql_apt_components | join(' ') }}
+    owner: root
+    group: root
+    mode: "0644"
+  register: mysql_repo_list
+
+- name: Update cache apt setelah repo MySQL ditambahkan
+  ansible.builtin.apt:
+    update_cache: true
+  when: mysql_repo_list is changed

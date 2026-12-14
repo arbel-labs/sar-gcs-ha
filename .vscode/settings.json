@@ -1,0 +1,9 @@
+{
+  "files.eol": "\n",
+  "files.associations": {
+    "Vagrantfile": "ruby",
+    "*.cfg.j2": "properties",
+    "*.conf.j2": "properties"
+  },
+  "terminal.integrated.defaultProfile.windows": "Git Bash"
+}

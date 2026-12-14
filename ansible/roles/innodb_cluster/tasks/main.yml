@@ -1,0 +1,22 @@
+---
+# Role ini jalan di ctrl. Semua perintah AdminAPI (MySQL Shell) dikirim dari ctrl ke node DB
+# lewat jaringan, sama seperti di modul P11 (controller menjalankan mysqlsh --file ...js).
+- name: Install MySQL Shell di ctrl
+  ansible.builtin.apt:
+    name: mysql-shell
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  become: true
+
+- name: Siapkan setiap instance DB
+  ansible.builtin.import_tasks: configure.yml
+
+- name: Pastikan cluster ada dan semua node jadi anggota
+  ansible.builtin.import_tasks: cluster.yml
+
+- name: Database, tabel, dan user aplikasi
+  ansible.builtin.import_tasks: app_schema.yml
+
+- name: Tampilkan status cluster
+  ansible.builtin.import_tasks: status.yml

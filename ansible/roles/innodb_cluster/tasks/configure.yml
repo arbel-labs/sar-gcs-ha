@@ -1,0 +1,12 @@
+---
+- name: Siapkan instance untuk InnoDB Cluster (dba.configureInstance)
+  ansible.builtin.command:
+    argv: [mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/configure_instances.js"]
+  environment: "{{ innodb_cluster_env }}"
+  register: ic_configure
+  changed_when: "'[CHANGED]' in ic_configure.stdout"
+  failed_when: ic_configure.rc != 0 or '[FATAL]' in ic_configure.stdout
+
+- name: Hasil configureInstance
+  ansible.builtin.debug:
+    msg: "{{ ic_configure.stdout_lines | select('match', '^\\[') | list }}"

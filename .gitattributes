@@ -1,0 +1,10 @@
+# Semua file teks pakai LF. File CRLF dari Windows bikin skrip bash & config error di Linux.
+* text=auto eol=lf
+
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.pdf  binary
+*.docx binary
+*.zip  binary

@@ -1,0 +1,109 @@
+# HA GCS Backend — Project Jaringan Komputer Lanjut
+
+Backend GCS (ground control station) drone SAR yang tetap hidup walau ada server yang mati, dan bisa
+dibangun ulang dari nol dengan `vagrant up` + satu playbook Ansible. Gabungan materi:
+
+- **P8** load balancing infrastruktur · **P9** load balancing wireless mesh (opsional, `edge-mesh/`)
+- **P10** HA load balancer (Keepalived + VIP + HAProxy) + Ansible · **P11** MySQL InnoDB Cluster + Ansible
+
+![Topologi](docs/topologi.svg)
+
+| Komponen | Isi |
+|---|---|
+| Load balancer | lb1 + lb2: HAProxy (round robin + health check aktif) + Keepalived (VIP 192.168.10.10) |
+| Web | web1–web3: Apache + PHP + MySQL Router lokal (web4 untuk demo scale-out) |
+| Database | db1–db3: MySQL InnoDB Cluster single-primary (db4 untuk demo scale-out) |
+| Kontrol | ctrl: Ansible + MySQL Shell (AdminAPI) |
+| Aplikasi | Dashboard GCS + API telemetry drone (`app/`) |
+| Uji | distribusi LB, probe downtime, simulator 3 drone, benchmark `ab` (`tests/`) |
+
+Kode ini adalah **starter**: sudah lengkap untuk semua fase dan sudah diuji di luar VM (syntax-check Ansible,
+validasi config HAProxy/Keepalived, app PHP ke MySQL), tapi belum pernah dijalankan di VM sungguhan.
+Jalankan dan sempurnakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md), dibantu Claude Code
+(konteks project ada di [`CLAUDE.md`](CLAUDE.md)).
+
+## Prasyarat (laptop Windows)
+
+- VirtualBox 7.x dan Vagrant 2.4.x (pastikan versinya saling kompatibel)
+- Git for Windows — **semua perintah di bawah dijalankan dari Git Bash di folder repo ini**
+- Python 3 (untuk `tests/probe.py` dan `tests/drone_sim.py`, tanpa pip install)
+- VS Code + ekstensi Claude Code
+- RAM ±6,5 GB khusus VM (lihat "Rencana B" di ROADMAP kalau RAM laptop 8 GB)
+
+## Mulai cepat
+
+```bash
+git init && git add . && git commit -m "starter lab HA"
+
+vagrant up ctrl          # ctrl duluan: install Ansible, buat SSH key + vault di .lab/
+vagrant up               # node lain (pertama kali lama karena unduh box)
+
+./scripts/ctrl.sh ansible all -m ping
+./scripts/ctrl.sh ansible-playbook playbooks/site.yml          # semua fase sekaligus
+./scripts/ctrl.sh ansible-playbook playbooks/status.yml        # VIP, backend HAProxy, cluster
+```
+
+Lalu buka:
+
+- Dashboard: http://192.168.10.10 (refresh tiap 2 detik; `?static` untuk mematikan)
+- Stats HAProxy: http://192.168.10.11:8404/stats dan http://192.168.10.12:8404/stats
+
+Menjalankan per fase (disarankan supaya tiap bagian dipahami): lihat perintah `--tags` di ROADMAP.
+
+## Uji
+
+```bash
+./tests/lb_distribution.sh                               # pembagian 30 request ke web1/2/3
+python tests/probe.py --csv docs/hasil/fase3-x.csv       # detik gangguan saat failover LB (Ctrl+C untuk ringkasan)
+python tests/drone_sim.py --csv docs/hasil/fase4-x.csv   # 3 drone kirim telemetry, lihat primary DB berganti
+./scripts/ctrl.sh bash /vagrant/tests/bench.sh normal    # ApacheBench, jalan di ctrl
+```
+
+## Setelah laptop dimatikan / `vagrant halt`
+
+```bash
+vagrant up
+./scripts/ctrl.sh ansible-playbook playbooks/db-recover.yml
+```
+
+Semua node DB sempat mati bersamaan, jadi InnoDB Cluster perlu dihidupkan lagi
+(`dba.rebootClusterFromCompleteOutage`). Playbook itu juga mengembalikan node yang tertinggal.
+
+## Demo scale-out (Fase 5)
+
+1. Buka komentar baris `web4` dan/atau `db4` di `ansible/inventory/hosts.ini`.
+2. `vagrant up web4 db4`
+3. `./scripts/ctrl.sh ansible-playbook playbooks/site.yml`
+
+web4 otomatis masuk backend HAProxy di kedua LB; db4 di-clone dan bergabung ke cluster.
+
+## Rahasia
+
+Password dibuat acak oleh `scripts/provision-ctrl.sh` dan disimpan di
+`ansible/inventory/group_vars/all/vault.yml` (terenkripsi Ansible Vault, aman di-commit). Kunci vault dan
+SSH key ctrl ada di `.lab/` yang **tidak ikut git**. Melihat isi vault:
+`./scripts/ctrl.sh ansible-vault view inventory/group_vars/all/vault.yml`.
+
+## Kalau ada masalah
+
+| Gejala | Coba |
+|---|---|
+| `vagrant up` gagal / VM sangat lambat | WSL2/Hyper-V aktif membuat VirtualBox lebih lambat; cek kompatibilitas versi Vagrant–VirtualBox |
+| `ansible all -m ping` gagal ke node | `vagrant provision <node>` (pasang ulang public key ctrl) |
+| Node lain kehilangan akses setelah ctrl dibuat ulang | `vagrant provision` untuk node-node itu |
+| `apt update` error EXPKEYSIG / NO_PUBKEY repo.mysql.com | hapus `/etc/apt/keyrings/mysql.asc` di node itu, jalankan ulang `--tags db` |
+| Dashboard: "Database belum bisa dihubungi" | normal sebelum Fase 4; setelahnya cek `status.yml`, lalu `db-recover.yml` |
+| VIP tidak pindah saat HAProxy lb1 dimatikan | cek `keepalived_check_weight` (harus membuat 150 + weight < 100) |
+| File skrip error `$'\r'` | file tersimpan CRLF; ubah ke LF di VS Code (pojok kanan bawah) |
+
+## Struktur
+
+```
+Vagrantfile            semua VM (ctrl paling atas)
+scripts/               provisioning Vagrant + ctrl.sh (jalankan perintah di ctrl)
+ansible/               ansible.cfg, inventory + group_vars, roles, playbooks
+app/                   PHP: dashboard, health, whoami, API telemetry
+tests/                 uji distribusi, probe downtime, simulator drone, benchmark
+edge-mesh/             Fase 6: batman-adv + ECMP + tc (opsional)
+docs/                  ROADMAP, catatan analisis, topologi, hasil uji
+```

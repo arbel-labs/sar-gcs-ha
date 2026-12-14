@@ -1,0 +1,15 @@
+---
+# Menghidupkan lagi InnoDB Cluster setelah SEMUA node DB pernah mati bersamaan
+# (laptop dimatikan, `vagrant halt`, dll.). Setelah complete outage, Group Replication tidak bisa
+# membentuk grup sendiri, jadi perlu dba.rebootClusterFromCompleteOutage().
+#
+#   vagrant up
+#   ./scripts/ctrl.sh ansible-playbook playbooks/db-recover.yml
+- name: Pulihkan InnoDB Cluster
+  hosts: controller
+  gather_facts: false
+  tasks:
+    - name: Jalankan langkah pemulihan dari role innodb_cluster
+      ansible.builtin.include_role:
+        name: innodb_cluster
+        tasks_from: recover

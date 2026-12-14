@@ -1,0 +1,45 @@
+---
+# MySQL Router dipasang di SETIAP web server (bukan satu VM khusus) supaya Router tidak menjadi
+# titik mati tunggal. Aplikasi PHP cukup konek ke 127.0.0.1:6446 (tulis) / 6447 (baca).
+- name: Install MySQL Router
+  ansible.builtin.apt:
+    name: "{{ mysql_router_package }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Bootstrap Router ke cluster {{ mysql_cluster_name }} (sekali saja)
+  ansible.builtin.command:
+    argv:
+      - mysqlrouter
+      - --bootstrap
+      - "{{ mysql_cluster_admin }}:{{ mysql_cluster_admin_password }}@{{ router_bootstrap_host }}:3306"
+      - --user=mysqlrouter
+      - --conf-bind-address=127.0.0.1
+      - --force
+    creates: /etc/mysqlrouter/.bootstrap-done
+  register: router_bootstrap
+  no_log: "{{ not (debug_secrets | default(false) | bool) }}"
+  notify: Restart mysqlrouter
+
+- name: Tandai bootstrap selesai
+  ansible.builtin.file:
+    path: /etc/mysqlrouter/.bootstrap-done
+    state: touch
+    mode: "0644"
+  when: router_bootstrap is changed
+
+- name: Router aktif dan jalan saat boot
+  ansible.builtin.systemd:
+    name: mysqlrouter
+    state: started
+    enabled: true
+
+- name: Terapkan restart Router (kalau baru bootstrap)
+  ansible.builtin.meta: flush_handlers
+
+- name: Tunggu port tulis Router (127.0.0.1:{{ router_rw_port }})
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ router_rw_port }}"
+    timeout: 60

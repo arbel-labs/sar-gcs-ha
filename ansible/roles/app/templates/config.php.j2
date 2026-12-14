@@ -1,0 +1,11 @@
+<?php
+// Dikelola Ansible (role app). Jangan edit manual di server — ubah variabel di inventory/group_vars.
+return [
+    // MySQL Router lokal. Pakai 127.0.0.1 (TCP), BUKAN 'localhost' (itu socket, tidak lewat Router).
+    'db_host'     => '127.0.0.1',
+    'db_port_rw'  => {{ router_rw_port }},  // diteruskan Router ke PRIMARY (tulis)
+    'db_port_ro'  => {{ router_ro_port }},  // diteruskan Router ke SECONDARY (baca)
+    'db_name'     => '{{ app_db_name }}',
+    'db_user'     => '{{ app_db_user }}',
+    'db_password' => '{{ app_db_password }}',
+];

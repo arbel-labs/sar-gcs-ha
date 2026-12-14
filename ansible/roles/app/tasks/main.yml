@@ -1,0 +1,17 @@
+---
+# Replikasi aplikasi: kode yang SAMA disalin ke semua web server dari satu sumber (folder app/).
+- name: Deploy kode aplikasi dari {{ app_src_dir }}
+  ansible.builtin.copy:
+    src: "{{ app_src_dir }}/"
+    dest: /var/www/html/
+    owner: www-data
+    group: www-data
+    mode: u=rwX,g=rX,o=rX
+
+- name: Konfigurasi koneksi database (config.php, berisi password dari vault)
+  ansible.builtin.template:
+    src: config.php.j2
+    dest: /var/www/html/config.php
+    owner: root
+    group: www-data
+    mode: "0640"

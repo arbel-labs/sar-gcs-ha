@@ -1,0 +1,3 @@
+---
+keepalived_vrid: 51
+keepalived_check_weight: -60

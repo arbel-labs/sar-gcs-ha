@@ -1,0 +1,12 @@
+---
+- name: Ambil status InnoDB Cluster
+  ansible.builtin.command:
+    argv: [mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/status.js"]
+  environment: "{{ innodb_cluster_env }}"
+  register: ic_status
+  changed_when: false
+  failed_when: ic_status.rc != 0
+
+- name: Status InnoDB Cluster
+  ansible.builtin.debug:
+    msg: "{{ ic_status.stdout_lines | select('match', '^\\[') | list }}"

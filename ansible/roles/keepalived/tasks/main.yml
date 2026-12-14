@@ -1,0 +1,23 @@
+---
+- name: Install Keepalived
+  ansible.builtin.apt:
+    name: keepalived
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Konfigurasi Keepalived (VRRP unicast, VIP {{ vip_address }} di {{ lab_interface }})
+  ansible.builtin.template:
+    src: keepalived.conf.j2
+    dest: /etc/keepalived/keepalived.conf
+    owner: root
+    group: root
+    mode: "0640"
+    validate: keepalived --config-test -f %s
+  notify: Restart keepalived
+
+- name: Keepalived aktif dan jalan saat boot
+  ansible.builtin.systemd:
+    name: keepalived
+    state: started
+    enabled: true
