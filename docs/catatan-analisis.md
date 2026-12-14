@@ -118,6 +118,28 @@ selesai satu fase (Claude Code diminta mencatat di sini).
   `playbooks/db-recover.yml`) menghidupkan grup dari node dengan data paling baru.
 - **TLS ke Router.** Akun MySQL 8.4 memakai `caching_sha2_password`; login penuh lewat TCP butuh koneksi aman,
   jadi PHP konek ke Router dengan TLS.
+- **Hasil terukur Fase 4.** Primary db1 dimatikan saat 3 drone menulis tiap 0,5 s: db2 terpilih jadi primary
+  0,47 s setelah db1 menerima perintah mati; hanya satu putaran drone_sim terganggu; **2 dari 585 tulis gagal**. Data di ketiga
+  node identik (643 baris, `gtid_executed` sama). Detail: `docs/hasil/fase4-db-ha.md`.
+- **Kenapa drone_sim mencatat gangguan 3,3 s padahal pemilihan primary 0,5 s?** Hanya SATU putaran yang gagal,
+  dan di putaran itu juga SCOUT-3 sudah berhasil menulis ke db2. Angka 3,3 s adalah lamanya putaran itu, karena
+  3 drone dikirim berurutan dan SCOUT-1 menunggu timeout 2 s. Jadi primary baru sudah menerima tulisan dalam
+  ±1 s; yang gagal hanya 2 transaksi yang sedang berjalan di db1. Ibarat ganti kasir: kasir baru siap dalam
+  setengah detik, tapi pembeli yang sedang dilayani kasir lama harus mengulang dari awal.
+- **Apa yang terjadi pada 2 tulis yang gagal?** Keduanya sedang dalam proses sertifikasi Group Replication saat
+  db1 mati, lalu di-**rollback**: tidak tersimpan setengah, tidak ada di node mana pun, dan klien menerima error
+  (sehingga bisa mengirim ulang). Ini sifat *atomic*: tersimpan utuh di semua node atau tidak sama sekali.
+- **Kenapa `systemctl stop mysql` butuh 65 s?** db1 menunggu 2 transaksi itu selesai disertifikasi sebelum
+  menyerah. Tidak berpengaruh ke layanan karena cluster sudah pindah ke db2 sejak detik pertama.
+- **Rejoin otomatis.** Setelah mysql db1 dinyalakan lagi, db1 masuk lagi sebagai SECONDARY dalam ±9 s tanpa
+  perintah manual (`group_replication_start_on_boot` yang diatur AdminAPI) dan hanya mengambil transaksi yang
+  terlewat dari anggota lain (*incremental recovery*), bukan clone penuh.
+- **Complete outage terbukti.** Setelah semua VM dimatikan lalu dinyalakan: LB dan web pulih sendiri, tapi
+  ketiga node DB `OFFLINE` dan tulis gagal dengan HTTP 503. `db-recover.yml` → `rebootClusterFromCompleteOutage`
+  → 3 ONLINE, 643 baris lama utuh, tulis baru 45/45 berhasil. Ibarat rapat yang bubar semua: tidak ada yang
+  berhak membuka rapat lagi sampai ada yang menunjuk ketua (node dengan catatan rapat paling lengkap).
+- **Baca vs tulis terbukti terpisah.** Dashboard: primary (tulis) = db1, pembaca (port 6447) = db2. Beban baca
+  bisa disebar ke SECONDARY, tulis tetap satu pintu.
 - **report_host.** Node mengumumkan alamatnya ke anggota lain. Tanpa `report_host`, Ubuntu bisa
   mengumumkan 127.0.1.1 dan node lain gagal menghubunginya.
 
@@ -139,3 +161,6 @@ selesai satu fase (Claude Code diminta mencatat di sini).
 - Mempercepat failover saat HAProxy mati (sekarang 5 s): `interval 1` di `chk_haproxy` (deteksi ±1–2 s), atau
   track script tanpa weight sehingga lb1 masuk FAULT dan langsung melepas VIP seperti skenario keepalived mati
   (±1 s). Konsekuensinya: tidak lagi memperagakan hitungan priority 150 − 60 = 90 dari modul P10.
+- `vagrant halt` memaksa mati VM 1 GB (db1–3, ctrl) setelah 60 s, padahal MySQL sudah berhenti bersih ±7 s.
+  Bisa dinaikkan dengan `config.vm.graceful_halt_timeout` di Vagrantfile; penyebab lambatnya tahap power off
+  belum diketahui (terjadi setelah journal berhenti mencatat).

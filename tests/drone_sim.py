@@ -11,6 +11,9 @@ melihat ringkasan: tulis gagal, jendela gangguan, pembagian per web server dan p
 
     python tests/drone_sim.py
     python tests/drone_sim.py --drones 3 --interval 1 --csv docs/hasil/fase4-primary-mati.csv
+    python tests/drone_sim.py --duration 60    # berhenti sendiri setelah 60 detik (untuk di background)
+
+Di Windows, kalau `python` membuka Microsoft Store, pakai launcher `py` (mis. `py tests/drone_sim.py`).
 
 Hanya memakai pustaka standar Python, tidak perlu pip install.
 """
@@ -54,6 +57,8 @@ def main() -> int:
     ap.add_argument('--interval', type=float, default=1.0, help='detik antar putaran (default 1)')
     ap.add_argument('--timeout', type=float, default=2.0, help='batas waktu tiap request, detik (default 2)')
     ap.add_argument('--csv', help='simpan setiap hasil ke file CSV')
+    ap.add_argument('--duration', type=float, default=0,
+                    help='berhenti sendiri setelah N detik lalu cetak ringkasan (default 0 = sampai Ctrl+C)')
     args = ap.parse_args()
 
     drones = [
@@ -67,7 +72,7 @@ def main() -> int:
     ]
 
     fh = open(args.csv, 'w', newline='', encoding='utf-8') if args.csv else None
-    writer = csv.writer(fh) if fh else None
+    writer = csv.writer(fh, lineterminator='\n') if fh else None  # LF, sesuai aturan repo
     if writer:
         writer.writerow(['waktu', 'drone', 'status', 'web', 'db_node', 'error'])
 
@@ -77,9 +82,11 @@ def main() -> int:
     outages = []  # (mulai, selesai) — putaran yang punya minimal satu tulis gagal
     down_since = None
 
-    print(f'Mengirim telemetry {args.drones} drone ke {args.url} tiap {args.interval} s. Ctrl+C untuk berhenti.')
+    stop_at = time.time() + args.duration if args.duration > 0 else None
+    how = f'berhenti otomatis setelah {args.duration:g} s' if stop_at else 'Ctrl+C untuk berhenti'
+    print(f'Mengirim telemetry {args.drones} drone ke {args.url} tiap {args.interval} s, {how}.')
     try:
-        while True:
+        while stop_at is None or time.time() < stop_at:
             t0 = time.time()
             parts = []
             round_failed = False
