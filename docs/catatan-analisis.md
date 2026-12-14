@@ -176,6 +176,32 @@ selesai satu fase (Claude Code diminta mencatat di sini).
 - **report_host.** Node mengumumkan alamatnya ke anggota lain. Tanpa `report_host`, Ubuntu bisa
   mengumumkan 127.0.1.1 dan node lain gagal menghubunginya.
 
+## Dashboard "Pusat Kendali GCS"
+
+- **Satu halaman untuk semua orang.** Sebelumnya ada 3 halaman terpisah (dashboard teks, stats HAProxy bawaan,
+  `whoami.php` untuk skrip). Sekarang publik cukup membuka `http://192.168.10.10`: status dalam bahasa awam,
+  grafik, daftar server, peta drone, linimasa kejadian, dan panduan. Stats HAProxy tetap ada untuk teknisi.
+- **Dashboard ikut lewat jalur yang sama dengan drone.** Tiap detik browser meminta `api/status.php` lewat VIP,
+  jadi permintaan dashboard sendiri juga dibagi HAProxy dan bisa dilayani web mana pun. Kartu "Permintaan
+  barusan" menunjukkan jalurnya (lb → web → db). Kalau VIP mati, dashboard sendiri yang pertama tahu.
+- **Dari mana dashboard tahu status?** LB dan web: halaman stats HAProxy (CSV) dibaca server aplikasi dari kedua
+  LB. Siapa pemegang VIP: LB yang meneruskan permintaan itu (header `X-Via-LB`). Database: tabel
+  `performance_schema.replication_group_members` dibaca lewat Router. Daftar server diambil dari inventory,
+  jadi web4/db4 otomatis muncul saat scale-out.
+- **Grafik per server aplikasi = bukti load balancing.** Tiap laporan drone mencatat web yang menerimanya. Saat
+  normal ketiga garis berimpit (beban rata, dekat garis putus-putus "bagian adil"); saat web2 mati garis web2
+  turun ke nol dan dua lainnya naik. Ibarat 3 loket: kalau satu tutup, antrean pindah ke dua loket lain.
+- **Linimasa dicatat browser, bukan server.** Browser membandingkan status tiap detik dan mencatat yang berubah
+  (VIP pindah, web mati, database utama berganti). Jadi linimasa mulai kosong tiap halaman dibuka.
+- **Simulasi drone dari browser.** Tombol "Luncurkan drone simulasi" membuat 3 drone di browser pengunjung yang
+  mengirim laporan ke API yang sama dengan `drone_sim.py`. Polanya *expanding square* (kotak melebar), pola
+  pencarian standar SAR: terbang 1 sisi, belok, 1 sisi, belok, 2 sisi, 2 sisi, 3, 3, ...
+- **Keamanan kecil tapi penting.** `drone_id` bisa diisi siapa saja, jadi semua teks dari server dimasukkan ke
+  halaman sebagai teks biasa (`textContent`), bukan HTML. User aplikasi hanya diberi izin baca SATU tabel status
+  cluster, bukan seluruh database sistem.
+- **Batas yang jujur.** Dashboard tidak bisa melihat Keepalived langsung; yang terlihat hanyalah siapa yang
+  memegang VIP. Kalau keepalived lb1 mati tapi HAProxy-nya hidup, lb1 tampil "Siaga / tidak memegang VIP".
+
 ## Mesh & ECMP (P9)
 
 - **Hash L3 vs L4.** Default Linux memilih jalur ECMP dari IP asal + tujuan saja, jadi semua flow A → GCS lewat

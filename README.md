@@ -45,7 +45,13 @@ vagrant up               # node lain (pertama kali lama karena unduh box)
 
 Lalu buka:
 
-- Dashboard: http://192.168.10.10 (refresh tiap 2 detik; `?static` untuk mematikan)
+- Dashboard "Pusat Kendali GCS": http://192.168.10.10 — satu halaman untuk semuanya:
+  - **Ringkasan**: status dalam bahasa awam, grafik laporan drone per server aplikasi (2 menit terakhir),
+    waktu respons, pembagian beban, dan daftar semua server (klik untuk penjelasan)
+  - **Peta**: posisi & jejak drone; tombol *Luncurkan drone simulasi* menerbangkan 3 drone dari browser
+    (tidak perlu terminal)
+  - **Kejadian**: linimasa otomatis (server mati/hidup, VIP pindah, database utama berganti) + data masuk
+  - **Panduan**: penjelasan tiap komponen dengan analogi + perintah untuk uji failover
 - Stats HAProxy: http://192.168.10.11:8404/stats dan http://192.168.10.12:8404/stats
 
 Menjalankan per fase (disarankan supaya tiap bagian dipahami): lihat perintah `--tags` di ROADMAP.
@@ -101,7 +107,9 @@ SSH key ctrl ada di `.lab/` yang **tidak ikut git**. Melihat isi vault:
 | `ansible all -m ping` gagal ke node | `vagrant provision <node>` (pasang ulang public key ctrl) |
 | Node lain kehilangan akses setelah ctrl dibuat ulang | `vagrant provision` untuk node-node itu |
 | `apt update` error EXPKEYSIG / NO_PUBKEY repo.mysql.com | hapus `/etc/apt/keyrings/mysql.asc` di node itu, jalankan ulang `--tags db` |
-| Dashboard: "Database belum bisa dihubungi" | normal sebelum Fase 4; setelahnya cek `status.yml`, lalu `db-recover.yml` |
+| Dashboard: "Status database tidak bisa dibaca" | normal sebelum Fase 4; setelahnya cek `status.yml`, lalu `db-recover.yml` |
+| Dashboard: daftar database kosong / error izin `replication_group_members` | `site.yml --tags cluster` (memberi user aplikasi izin baca status cluster) |
+| Peta dashboard kosong (hanya titik drone) | ubin peta diambil dari OpenStreetMap, butuh internet di laptop |
 | VIP tidak pindah saat HAProxy lb1 dimatikan | cek `keepalived_check_weight` (harus membuat 150 + weight < 100) |
 | File skrip error `$'\r'` | file tersimpan CRLF; ubah ke LF di VS Code (pojok kanan bawah) |
 
@@ -111,7 +119,7 @@ SSH key ctrl ada di `.lab/` yang **tidak ikut git**. Melihat isi vault:
 Vagrantfile            semua VM (ctrl paling atas)
 scripts/               provisioning Vagrant + ctrl.sh (jalankan perintah di ctrl)
 ansible/               ansible.cfg, inventory + group_vars, roles, playbooks
-app/                   PHP: dashboard, health, whoami, API telemetry
+app/                   PHP: dashboard (index + assets/), health, whoami, API telemetry & status
 tests/                 uji distribusi, probe downtime, simulator drone, benchmark
 edge-mesh/             Fase 6: batman-adv + ECMP + tc (opsional)
 docs/                  ROADMAP, catatan analisis, topologi, hasil uji

@@ -8,4 +8,23 @@ return [
     'db_name'     => '{{ app_db_name }}',
     'db_user'     => '{{ app_db_user }}',
     'db_password' => '{{ app_db_password }}',
+
+    // Topologi untuk dashboard (api/status.php), diambil dari inventory/hosts.ini.
+    // Tambah web4/db4 di inventory → otomatis muncul di dashboard setelah site.yml.
+    'vip' => '{{ vip_address }}',
+    'lbs' => [
+{% for host in groups['loadbalancers'] %}
+        ['name' => '{{ host }}', 'ip' => '{{ hostvars[host]['ansible_host'] }}', 'stats_port' => {{ hostvars[host]['haproxy_stats_port'] }}],
+{% endfor %}
+    ],
+    'webs' => [
+{% for host in groups['webservers'] %}
+        ['name' => '{{ host }}', 'ip' => '{{ hostvars[host]['ansible_host'] }}'],
+{% endfor %}
+    ],
+    'dbs' => [
+{% for host in groups['dbservers'] %}
+        ['name' => '{{ host }}', 'ip' => '{{ hostvars[host]['ansible_host'] }}'],
+{% endfor %}
+    ],
 ];

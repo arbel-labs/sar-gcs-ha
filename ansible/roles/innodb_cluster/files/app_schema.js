@@ -1,6 +1,6 @@
 // Dijalankan Ansible dari ctrl:  mysqlsh --no-wizard --js --file app_schema.js
-// Membuat database, tabel telemetry, dan user aplikasi. Ditulis di PRIMARY; Group Replication
-// menyalinnya ke semua SECONDARY.
+// Membuat database, tabel telemetry, dan user aplikasi (+ izin baca status cluster untuk dashboard).
+// Ditulis di PRIMARY; Group Replication menyalinnya ke semua SECONDARY.
 // Penanda output: [OK] [CHANGED] [INFO] [FATAL].
 
 // ---- helper bersama (sengaja diduplikasi di tiap skrip supaya tiap file berdiri sendiri) ----
@@ -135,6 +135,15 @@ if (count(s, 'SELECT COUNT(*) FROM mysql.user WHERE user = ' + sqlStr(APP_USER) 
 
 // Hak akses minimum untuk aplikasi (tanpa DROP/ALTER).
 s.runSql('GRANT SELECT, INSERT, UPDATE, DELETE ON ' + ident(APP_DB) + '.* TO ' + sqlStr(APP_USER) + '@' + sqlStr(APP_HOST));
+
+// Dashboard (app/api/status.php) menampilkan anggota cluster + siapa PRIMARY. Cukup izin baca SATU tabel ini.
+var psGrant = count(s, "SELECT COUNT(*) FROM mysql.tables_priv WHERE Db = 'performance_schema'" +
+  " AND Table_name = 'replication_group_members' AND User = " + sqlStr(APP_USER) + ' AND Host = ' + sqlStr(APP_HOST));
+if (psGrant === 0) {
+  s.runSql('GRANT SELECT ON performance_schema.replication_group_members TO ' + sqlStr(APP_USER) + '@' + sqlStr(APP_HOST));
+  println('[CHANGED] ' + APP_USER + ' boleh membaca status cluster (performance_schema.replication_group_members)');
+  changed = true;
+}
 
 if (!changed) {
   println('[OK] database, tabel, dan user aplikasi sudah ada');

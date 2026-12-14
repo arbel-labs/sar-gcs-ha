@@ -71,7 +71,8 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
     ansible/playbooks/status.yml       # VIP di LB mana, backend HAProxy, status cluster + quorum
     ansible/playbooks/db-recover.yml   # setelah semua VM DB pernah mati bersamaan
     ansible/playbooks/scale-in.yml     # keluarkan web4/db4 lagi (-e remove_nodes=web4,db4)
-    app/                               # PHP: index (dashboard), health, whoami, api/telemetry, db.php
+    app/                               # PHP: index (dashboard) + assets/ (JS/CSS, Leaflet), health, whoami,
+                                       # api/telemetry, api/status (JSON untuk dashboard), db.php
     tests/                             # lb_distribution.sh, probe.py, drone_sim.py, bench.sh
     edge-mesh/                         # Fase 6: batman-adv + ECMP + tc
     docs/                              # ROADMAP.md, catatan-analisis.md, topologi.svg, hasil/
@@ -133,6 +134,12 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - db4 jangan sekadar di-halt selama masih anggota cluster (4 anggota, quorum 3 → toleransi gagal 0). Keluarkan
   dulu dengan `playbooks/scale-in.yml`. Dengan 11 VM menyala, RAM host tinggal ±0,5 GB.
 - Jam VM tidak disinkronkan NTP (hanya VirtualBox Guest Additions); timestamp antar node bisa selisih ±1 s.
+- Dashboard (`app/api/status.php`) membaca stats HAProxy dari web server ke `lbX:8404/stats;csv` dan status
+  cluster lewat Router port RO (butuh izin SELECT `performance_schema.replication_group_members` untuk user
+  aplikasi, diberikan `app_schema.js`). Daftar LB/web/DB untuk dashboard datang dari inventory lewat `config.php`.
+  Teks dari server dimasukkan ke halaman dengan `textContent`, jangan `innerHTML` (drone_id bisa diisi siapa saja).
+- Dashboard yang sedang terbuka di browser ikut mengirim request ke VIP tiap detik, jadi hasil
+  `lb_distribution.sh` tidak lagi tepat rata (mis. 11/11/8). Tutup tab dashboard saat mengukur distribusi.
 - WSL2 aktif membuat VirtualBox berjalan di atas Hyper-V (mode NEM, lebih lambat; di laptop ini boot tetap OK).
   Kalau VM gagal boot, cek ini dulu.
 - `vagrant.exe` di Windows merusak tanda kutip ganda di dalam `vagrant ssh -c`. `scripts/ctrl.sh` karena itu
