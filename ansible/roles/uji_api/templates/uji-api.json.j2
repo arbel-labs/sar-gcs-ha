@@ -1,6 +1,6 @@
 {#- Dikelola Ansible (role uji_api). Daftar node diambil dari inventory/hosts.ini. -#}
 {%- macro nodes(group) -%}
-[{% for h in groups[group] %}{"name": {{ h | to_json }}, "ip": {{ hostvars[h]['ansible_host'] | to_json }}}{{ ", " if not loop.last }}{% endfor %}]
+[{% for h in groups[group] if h not in uji_api_exclude_nodes %}{"name": {{ h | to_json }}, "ip": {{ hostvars[h]['ansible_host'] | to_json }}}{{ ", " if not loop.last }}{% endfor %}]
 {%- endmacro -%}
 {
   "listen": {{ ansible_host | to_json }},

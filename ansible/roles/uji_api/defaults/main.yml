@@ -17,5 +17,10 @@ uji_api_allow_ips:
 uji_api_allow_origins: >-
   {{ ['http://' ~ vip_address]
      + ((groups['loadbalancers'] + groups['webservers'])
+        | reject('in', uji_api_exclude_nodes)
         | map('extract', hostvars, 'ansible_host')
         | map('regex_replace', '^', 'http://') | list) }}
+
+# Node yang sedang dikeluarkan (scale-in.yml mengisinya dengan remove_nodes). Kalau web4 yang sudah di-halt masih
+# ada di daftar, pengaman "paling banyak 1 node mati per lapisan" menganggapnya mati dan menolak semua tombol.
+uji_api_exclude_nodes: []

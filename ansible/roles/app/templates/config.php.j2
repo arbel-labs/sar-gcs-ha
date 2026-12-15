@@ -20,12 +20,12 @@ return [
 {% endfor %}
     ],
     'webs' => [
-{% for host in groups['webservers'] %}
+{% for host in groups['webservers'] if host not in app_exclude_nodes %}
         ['name' => '{{ host }}', 'ip' => '{{ hostvars[host]['ansible_host'] }}'],
 {% endfor %}
     ],
     'dbs' => [
-{% for host in groups['dbservers'] %}
+{% for host in groups['dbservers'] if host not in app_exclude_nodes %}
         ['name' => '{{ host }}', 'ip' => '{{ hostvars[host]['ansible_host'] }}'],
 {% endfor %}
     ],

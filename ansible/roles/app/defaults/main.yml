@@ -1,0 +1,4 @@
+---
+# Node yang sedang dikeluarkan (scale-in.yml mengisinya dengan remove_nodes). Node ini tidak ditulis ke daftar
+# web/DB di config.php, jadi dashboard tidak lagi menampilkannya walaupun barisnya belum dikomentari di hosts.ini.
+app_exclude_nodes: []

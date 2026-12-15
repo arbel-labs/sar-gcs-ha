@@ -282,6 +282,55 @@ Bukti dan angka lengkap: `docs/hasil/fase6-mesh.md`.
 - **Kanal radio sama.** Di Wi-Fi nyata, dua relay di kanal yang sama saling berebut udara, jadi kapasitas total
   tidak naik dua kali lipat seperti di lab ini. Lab ini membandingkan antar skenario, bukan angka absolut.
 
+## Uji akhir (Fase 7)
+
+Angka lengkap: `docs/hasil/fase7-matriks.md` (dibuat `tests/matriks.py`, data mentah di `docs/hasil/fase7/`).
+
+- **Cara mengukur.** Satu skrip di ctrl menjalankan semua skenario 3× dengan alat ukur yang sama: probe (baca,
+  5 request/detik) dan simulator 3 drone (tulis, 1 laporan/detik/drone), keduanya lewat VIP seperti client
+  sungguhan. Waktu kejadian (VIP pindah, backend DOWN, primary baru) dibaca dari `api/status.php` tiap ±0,3 s.
+  Setelah tiap percobaan, layanan dinyalakan lagi dan skrip menunggu semua hijau sebelum percobaan berikutnya.
+  Analogi: uji tabrak mobil, diulang beberapa kali dengan sensor yang sama, bukan sekali lihat.
+- **Baca vs tulis mengukur lapisan berbeda.** `whoami.php` tidak menyentuh database, jadi "baca" = jalur VIP →
+  HAProxy → web. "Tulis" = jalur penuh sampai primary. Karena itu saat DB mati baca tetap 0 gagal (memang tidak
+  lewat DB), dan saat LB mati tulis ikut gagal (semua lewat VIP).
+- **Web mati: 0 request gagal.** HAProxy butuh ±3,7 s untuk menandai web2 DOWN (`inter 2s fall 2`), tetapi
+  selama itu request yang sempat dikirim ke web2 ditolak cepat (port tertutup) dan HAProxy mengirim ulang ke web
+  lain (`retries 2` + `option redispatch`). Client tidak melihat apa-apa.
+- **Keepalived mati ≠ VM LB mati.** `systemctl stop keepalived` membuat lb1 sempat berpamitan: advert VRRP
+  prioritas 0. lb2 langsung mengambil VIP (±1,1 s, 1 request gagal). Kalau VM lb1 mati mendadak, tidak ada pamit;
+  lb2 menunggu 3 advert hilang (≈3,6 s). Analogi: satpam yang pamit pulang vs satpam yang pingsan.
+- **HAProxy mati: skenario terlemah (5,6 s, ±26 request gagal).** Keepalived lb1 masih hidup dan terus
+  mengirim advert. Dua tahap: skrip pemeriksa butuh 2 gagal berjarak 2 s (prioritas 150 → 90), lalu lb2
+  mengabaikan advert prioritas 90 dan baru menjadi MASTER setelah timer 3 advert habis (journal lb2: "received
+  lower priority (90) advert ... discarding" tiga kali). Selama itu VIP menunjuk LB yang pintunya tertutup.
+  Perbaikan ada di "Ide pengembangan".
+- **Pulih tanpa gangguan.** lb1 merebut kembali VIP (preempt) 3,7 s (Keepalived) / 6,3 s (HAProxy, perlu `rise 2`)
+  setelah dinyalakan, dengan 0 request gagal: lb2 tetap melayani sampai detik VIP pindah.
+- **Primary mati: pemilihan 0,65 s, beberapa tulisan gagal.** Bukti dari log: `Received SHUTDOWN` di db3
+  07:00:27,84 → `A new primary ... was elected` di db1 07:00:28,47. Tulis gagal (2–4 per percobaan) hanya request
+  di detik itu: koneksi diputus, commit ditolak ("before_commit"), atau transaksi yang menunggu sertifikasi
+  (timeout di drone; di server ditahan ±50 s lalu di-rollback, itu sebabnya `systemctl stop mysql` butuh ±60 s).
+  Tidak ada data setengah tersimpan. Perbaikan: retry sekali di aplikasi/drone.
+- **Node DB kembali: rejoin ±11 s** lewat *incremental recovery* (hanya mengambil transaksi yang tertinggal dari
+  binlog donor), bukan clone. Ia kembali sebagai SECONDARY; primary tidak direbut balik (berbeda dengan VRRP
+  preempt). Analogi: pegawai yang kembali dari cuti membaca notulen rapat yang terlewat, bukan menyalin seluruh
+  arsip.
+- **LB + primary mati bersamaan: lapisan saling bebas.** Hasilnya ≈ jumlah dua skenario terpisah (VIP 1,4 s,
+  2/990 baca gagal, 6/582 tulis gagal). Inilah gunanya memisahkan lapisan: tiap lapisan punya cadangan sendiri.
+- **Tambah node tidak mengganggu layanan; laptop yang sibuk iya.** web4: 0/967 baca, 0/570 tulis gagal. db4
+  (clone 41 s): 0/1730 baca, 2/1002 tulis timeout. Kedua timeout terjadi saat `apt update` berjalan di 11 VM tepat
+  setelah db4 boot, bersamaan dengan peringatan kernel VM DB `blk_mq_run_work_fn hogged CPU`. `apt update` tanpa
+  VM yang baru boot: 0 gagal. Artinya disk laptop (semua VM + pagefile di satu SSD) jenuh dan commit MySQL tertunda
+  lebih dari 2 s. Analogi: dapur restoran tetap rapi saat koki baru masuk, tetapi kalau semua koki berebut satu
+  wastafel, pesanan tetap telat. Di produksi tiap server punya disk sendiri.
+- **Scale-in harus membersihkan semua daftar yang diambil dari inventory.** Daftar node di dashboard
+  (`config.php`) dan tombol uji (`uji-api.json`) dibuat dari inventory, sama seperti backend HAProxy. Sebelum
+  Fase 7, `scale-in.yml` hanya membersihkan HAProxy dan cluster, jadi web4 yang sudah di-halt tetap tercantum dan
+  pengaman uji-api akan menolak tombol Matikan ("web4 masih mati"). Perbaikan: variabel `app_exclude_nodes` /
+  `uji_api_exclude_nodes` (pola yang sama dengan `haproxy_exclude_backends`) diisi `remove_nodes`. Pelajaran:
+  setiap template yang membaca `groups[...]` ikut terdampak saat node dikeluarkan.
+
 ## Ide pengembangan (kalau ada waktu)
 
 - `consistency: BEFORE_ON_PRIMARY_FAILOVER` di InnoDB Cluster supaya primary baru tidak melayani data basi.

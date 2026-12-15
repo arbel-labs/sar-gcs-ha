@@ -71,6 +71,7 @@ Menjalankan per fase (disarankan supaya tiap bagian dipahami): lihat perintah `-
 python tests/probe.py --csv docs/hasil/fase3-x.csv       # detik gangguan saat failover LB (Ctrl+C untuk ringkasan)
 python tests/drone_sim.py --csv docs/hasil/fase4-x.csv   # 3 drone kirim telemetry, lihat primary DB berganti
 ./scripts/ctrl.sh bash /vagrant/tests/bench.sh normal    # ApacheBench, jalan di ctrl
+./scripts/ctrl.sh python3 /vagrant/tests/matriks.py     # semua skenario gangguan 3x (±15 menit) → docs/hasil/fase7-matriks.md
 ```
 
 ## Setelah laptop dimatikan / `vagrant halt`

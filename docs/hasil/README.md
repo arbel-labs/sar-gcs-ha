@@ -10,6 +10,8 @@ Penamaan: `fase<N>-<skenario>.<ext>`, misalnya:
 - `fase4-primary-mati.csv` — output `python tests/drone_sim.py --csv ...`
 - `fase5-scaleout.md` — waktu provisioning web4/db4, output `status.yml`
 - `fase6-mesh-ukur.md` / `.json` — tabel 5 skenario dari `playbooks/mesh-ukur.yml` (otomatis); analisisnya di `fase6-mesh.md`
+- `fase7-matriks.md` — matriks 10 skenario di kondisi akhir (otomatis dari `tests/matriks.py`); data mentah
+  `fase7/matriks.json`, `fase7/scaleout.json`, CSV baca/tulis per percobaan `fase7/<skenario>-r<n>-{baca,tulis}.csv`
 - `screenshot/` — tangkapan layar dashboard, stats HAProxy, terminal
 
 Untuk tiap skenario, catat: waktu mulai, aksi yang dilakukan (perintah persis), hasil yang diharapkan,

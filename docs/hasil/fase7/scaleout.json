@@ -1,0 +1,24 @@
+{
+  "web4": {
+    "hasil": "web4 UP di backend lb1 dan lb2; 30 request → 8/8/7/7",
+    "baca_gagal": "0 / 967",
+    "gangguan_s": 0,
+    "tulis_gagal": "0 / 570 (percobaan 1: 7 / 651, lihat catatan)",
+    "vagrant_up_s": 57,
+    "site_yml_s": 177
+  },
+  "db4": {
+    "hasil": "4/4 ONLINE (db4 SECONDARY lewat clone), data sama di semua anggota",
+    "baca_gagal": "0 / 1730",
+    "gangguan_s": 0,
+    "tulis_gagal": "2 / 1002 (timeout, lihat catatan)",
+    "vagrant_up_s": 68,
+    "site_yml_s": 265
+  },
+  "scalein": {
+    "perintah_s": 89,
+    "baca_gagal": "0 / 521",
+    "tulis_gagal": "0 / 315"
+  },
+  "catatan": "- **Langkah yang diukur** (dari Windows): `vagrant up <node>` → buka komentar barisnya di `hosts.ini` →\n  `./scripts/ctrl.sh ansible-playbook playbooks/site.yml` (satu perintah, tanpa `--limit`/`--tags`). Selama itu\n  probe + 3 drone berjalan dari ctrl (`matriks.py --amati`); CSV di `fase7/scaleout-*`. VM web4/db4 sudah pernah\n  disiapkan di Fase 5 (paket terpasang), jadi `vagrant up` hanya boot dan site.yml tidak memasang ulang paket. Angka\n  dari VM kosong ada di `fase5-scaleout.md` (111 s + 319 s untuk web4 + db4 sekaligus). `vagrant up` web4 (±57 s)\n  diperkirakan dari waktu file log percobaan 1; percobaan ulangnya hanya menjalankan site.yml.\n- **Hasil di node lama** (PLAY RECAP): web4 → lb1/lb2 `changed` = haproxy.cfg + reload, web1–3 = config.php\n  (dashboard), ctrl = daftar node uji-api; db4 → db1–3 hanya `/etc/hosts`, ctrl = addInstance (clone 41 s,\n  14:18:04–14:18:45). Data sinkron: jumlah baris telemetry yang dibaca lewat port baca Router sama di db1, db2, db4\n  (13 457).\n- **web4 percobaan 1 tidak dipakai** (`scaleout-web4`): template role app saya ubah saat site.yml sedang berjalan\n  (kesalahan operator), sehingga task config.php gagal di 4 web. Diulang sebagai `scaleout-web4b`, lulus.\n- **Tulis gagal saat scale-out bukan akibat langkah scale-out.** Semuanya timeout 2 s, saat task\n  `common : Update cache apt` berjalan di 10–11 VM tepat setelah VM baru selesai boot: db4 pukul 14:16:35 dan\n  14:16:57 (task berjalan 14:16:34–14:17:07), web4 percobaan 1 tujuh timeout 14:06:06–14:06:39. Pada detik yang\n  sama kernel VM DB mencatat `workqueue: blk_mq_run_work_fn hogged CPU` (antrian disk VM tersendat). Pembanding:\n  `apt update` paksa di semua node tanpa VM yang baru boot → 0/120 tulis gagal (`fase7/uji-apt-*`). Kesimpulan:\n  laptop (11 VM; semua disk VM dan pagefile di satu SSD 256 GB; RAM bebas ±0,7 GB) kewalahan, sehingga commit\n  MySQL (tulis ke disk) tertunda > 2 s. Clone db4 dan reload HAProxy sendiri tidak menggagalkan satu request pun.\n  Di lab: beri jeda beberapa menit antara `vagrant up` dan site.yml; di produksi tiap server punya disk sendiri.\n- **Scale-in** (`scale-in.yml -e remove_nodes=web4,db4`, 89 s): 0/521 baca, 0/315 tulis gagal; lalu baris\n  dikomentari dan `vagrant halt web4 db4`. Perbaikan di Fase 7: scale-in sekarang juga menulis ulang daftar node\n  di `config.php` (dashboard) dan `/etc/uji-api.json` (tombol uji). Sebelumnya web4/db4 tetap tercantum setelah\n  di-halt, sehingga dashboard menampilkannya dan pengaman uji-api (\"paling banyak 1 node mati per lapisan\") akan\n  menolak tombol Matikan di lapisan web/DB karena web4/db4 dianggap masih mati. Setelah perbaikan, tombol\n  \"Matikan web2\" diterima dengan web4 dalam keadaan mati. Lalu site.yml dua kali: run 1 hanya mengubah\n  `/etc/hosts` (baris web4/db4 dibuang) di 9 host; config.php, haproxy.cfg, dan uji-api.json tidak berubah, artinya\n  hasil scale-in sama dengan keadaan sebelum web4/db4 ditambah. Run 2 `changed=0` di semua host."
+}

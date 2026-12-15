@@ -15,8 +15,8 @@ ditambah lewat inventory + 1 perintah.
 
 Fase 1–6 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
 dari nol dengan satu `site.yml` tanpa error (±14 menit), dan web4/db4 bisa ditambah/dikeluarkan dengan satu
-perintah. Fase 6 (edge mesh, opsional) memakai VM `edge` terpisah (`autostart: false`). Fase 7 (uji akhir +
-laporan) belum.
+perintah. Fase 6 (edge mesh, opsional) memakai VM `edge` terpisah (`autostart: false`). Fase 7: matriks 10 skenario
+sudah diukur (`docs/hasil/fase7-matriks.md`) dan naskah video ada di `docs/naskah-video.md`; laporan Word belum.
 Tugas utama: jalankan per fase sesuai `docs/ROADMAP.md`, temukan error, perbaiki di role, verifikasi.
 
 Roadmap, checklist, dan "Cek lulus" tiap fase ada di `docs/ROADMAP.md`. Sebelum membuat rencana,
@@ -79,9 +79,11 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
     ansible/playbooks/mesh-ukur.yml    # Fase 6: 5 skenario → docs/hasil/fase6-mesh-ukur.md (templates/*.j2)
     app/                               # PHP: index (dashboard) + assets/ (JS/CSS, Leaflet), health, whoami,
                                        # api/telemetry, api/status (JSON untuk dashboard), db.php
-    tests/                             # lb_distribution.sh, probe.py, drone_sim.py, bench.sh
+    tests/                             # lb_distribution.sh, probe.py, drone_sim.py, bench.sh,
+                                       # matriks.py (Fase 7: semua skenario 3x, jalan di ctrl)
     edge-mesh/                         # Fase 6: skrip manual untuk mesh perangkat fisik
-    docs/                              # ROADMAP.md, catatan-analisis.md, topologi.svg, hasil/
+    docs/                              # ROADMAP.md, catatan-analisis.md, topologi.svg, hasil/,
+                                       # naskah-video.md (alur rekaman + dialog video demo)
 
 ## Perintah (dari Git Bash di root repo)
 
@@ -100,6 +102,9 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   (di laptop ini `python` = alias Microsoft Store; pakai `py -X utf8 ...`. `probe.py --duration N` berhenti sendiri,
   cocok untuk dijalankan di background)
 - Benchmark (di ctrl): `./scripts/ctrl.sh bash /vagrant/tests/bench.sh <label>`
+- Matriks Fase 7 (di ctrl, ±15 menit, tutup tab dashboard dulu): `./scripts/ctrl.sh python3 /vagrant/tests/matriks.py`
+  (`--only web,db-primary`, `--rounds N`); tabel ditulis ulang dari JSON dengan `--laporan`. Hasil:
+  `docs/hasil/fase7-matriks.md`, data mentah `docs/hasil/fase7/`
 - Log di VM: `vagrant ssh lb1 -c "sudo journalctl -u keepalived -n 50 --no-pager"`
 
 ## Aturan kerja
@@ -161,6 +166,13 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   halaman dashboard, POST wajib JSON, hanya keepalived/apache2/mysql dari inventory, paling banyak 1 node mati
   per lapisan, DB hanya boleh dimatikan kalau semua anggota ONLINE. Jangan dilonggarkan tanpa diskusi.
   Log aksi: `journalctl -u uji-api` di ctrl.
+- Template yang membaca `groups[...]` (haproxy.cfg, config.php, uji-api.json) harus mengecualikan node yang sedang
+  dikeluarkan (`haproxy_exclude_backends`, `app_exclude_nodes`, `uji_api_exclude_nodes`, diisi `scale-in.yml`).
+  Kalau ada template baru seperti itu, tambahkan juga ke `scale-in.yml`.
+- Jangan mengubah file role saat playbook sedang berjalan: template dibaca saat task jalan, defaults saat play
+  mulai, jadi run itu bisa gagal dengan variabel tidak terdefinisi.
+- site.yml yang langsung dijalankan setelah `vagrant up` node baru bisa membuat beberapa tulis DB timeout (> 2 s):
+  disk laptop jenuh (boot VM + `apt update` di 11 VM), bukan karena scale-out. Beri jeda beberapa menit saat demo.
 - WSL2 aktif membuat VirtualBox berjalan di atas Hyper-V (mode NEM, lebih lambat; di laptop ini boot tetap OK).
   Kalau VM gagal boot, cek ini dulu.
 - `vagrant.exe` di Windows merusak tanda kutip ganda di dalam `vagrant ssh -c`. `scripts/ctrl.sh` karena itu

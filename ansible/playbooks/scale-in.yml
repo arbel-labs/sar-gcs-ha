@@ -12,6 +12,9 @@
 # jadi dengan db4 mati toleransi gagal turun ke 0 (satu node lagi mati = cluster berhenti).
 #
 # Pengaman: node seed (grup db_bootstrap) tidak boleh dikeluarkan, minimal tersisa 2 web dan 3 DB.
+#
+# Yang dibersihkan: anggota cluster (removeInstance), backend HAProxy, daftar node dashboard (config.php di web
+# yang tersisa), dan daftar node tombol Uji failover (/etc/uji-api.json di ctrl).
 
 - name: Periksa daftar node yang dikeluarkan
   hosts: controller
@@ -55,3 +58,27 @@
     haproxy_exclude_backends: "{{ scale_in_list | intersect(groups['webservers']) }}"
   roles:
     - role: haproxy
+
+# Daftar node untuk dashboard (config.php) dan tombol "Uji failover" (uji-api.json) juga diambil dari inventory.
+# Tanpa dua play ini, web4/db4 tetap tercantum setelah di-halt: dashboard menampilkannya, dan pengaman uji-api
+# menganggap web4/db4 "masih mati" sehingga semua tombol Matikan ditolak.
+- name: Perbarui daftar node di dashboard (web server yang tersisa)
+  hosts: webservers
+  become: true
+  vars:
+    scale_in_list: "{{ (remove_nodes | default('')).split(',') | map('trim') | select | list }}"
+    app_exclude_nodes: "{{ scale_in_list }}"
+  tasks:
+    - name: Role app tanpa node yang dikeluarkan
+      ansible.builtin.include_role:
+        name: app
+      when: inventory_hostname not in scale_in_list
+
+- name: Perbarui daftar node tombol Uji failover
+  hosts: controller
+  become: true
+  vars:
+    scale_in_list: "{{ (remove_nodes | default('')).split(',') | map('trim') | select | list }}"
+    uji_api_exclude_nodes: "{{ scale_in_list }}"
+  roles:
+    - role: uji_api

@@ -1,0 +1,842 @@
+{
+ "web-r1": {
+  "skenario": "web",
+  "putaran": 1,
+  "mulai": "2026-12-15T13:51:11",
+  "aksi": "systemctl stop apache2 di web2",
+  "target": "web2",
+  "primary_baru": null,
+  "waktu": {
+   "web_down_s": 3.81,
+   "web_up_s": 4.14
+  },
+  "baca": {
+   "gagal": {
+    "total": 68,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 45,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 45,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 24,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web1": 48,
+   "web3": 48,
+   "web2": 17
+  },
+  "per_lb": {
+   "lb1": 113
+  },
+  "per_db": {
+   "db3": 69
+  },
+  "csv": [
+   "web-r1-baca.csv",
+   "web-r1-tulis.csv"
+  ]
+ },
+ "normal-r1": {
+  "skenario": "normal",
+  "putaran": 1,
+  "mulai": "2026-12-15T13:50:01",
+  "aksi": "tanpa gangguan, 60 s",
+  "target": null,
+  "primary_baru": null,
+  "waktu": {},
+  "baca": {
+   "gagal": {
+    "total": 345,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 0,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 210,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 0,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web1": 117,
+   "web2": 117,
+   "web3": 111
+  },
+  "per_lb": {
+   "lb1": 345
+  },
+  "per_db": {
+   "db3": 210
+  },
+  "csv": [
+   "normal-r1-baca.csv",
+   "normal-r1-tulis.csv"
+  ]
+ },
+ "lb-keepalived-r1": {
+  "skenario": "lb-keepalived",
+  "putaran": 1,
+  "mulai": "2026-12-15T13:51:34",
+  "aksi": "systemctl stop keepalived di lb1",
+  "target": "lb1",
+  "primary_baru": null,
+  "waktu": {
+   "vip_pindah_s": 1.14,
+   "vip_kembali_s": 3.72
+  },
+  "baca": {
+   "gagal": {
+    "total": 51,
+    "gagal": 1,
+    "gangguan_s": 1.0
+   },
+   "pulih": {
+    "total": 43,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 36,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 24,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web3": 35,
+   "web2": 30,
+   "web1": 28
+  },
+  "per_lb": {
+   "lb1": 51,
+   "lb2": 42
+  },
+  "per_db": {
+   "db3": 60
+  },
+  "csv": [
+   "lb-keepalived-r1-baca.csv",
+   "lb-keepalived-r1-tulis.csv"
+  ]
+ },
+ "lb-haproxy-r1": {
+  "skenario": "lb-haproxy",
+  "putaran": 1,
+  "mulai": "2026-12-15T13:51:54",
+  "aksi": "systemctl stop haproxy di lb1",
+  "target": "lb1",
+  "primary_baru": null,
+  "waktu": {
+   "vip_pindah_s": 5.58,
+   "vip_kembali_s": 6.32
+  },
+  "baca": {
+   "gagal": {
+    "total": 77,
+    "gagal": 26,
+    "gangguan_s": 5.27
+   },
+   "pulih": {
+    "total": 56,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 51,
+    "gagal": 18,
+    "gangguan_s": 6.0
+   },
+   "pulih": {
+    "total": 30,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web3": 36,
+   "web2": 34,
+   "web1": 37
+  },
+  "per_lb": {
+   "lb1": 51,
+   "lb2": 56
+  },
+  "per_db": {
+   "db3": 63
+  },
+  "csv": [
+   "lb-haproxy-r1-baca.csv",
+   "lb-haproxy-r1-tulis.csv"
+  ]
+ },
+ "db-primary-r1": {
+  "skenario": "db-primary",
+  "putaran": 1,
+  "mulai": "2026-12-15T13:52:21",
+  "aksi": "systemctl stop mysql di db3 (primary)",
+  "target": "db3",
+  "primary_baru": "db1",
+  "waktu": {
+   "primary_baru_s": 0.76,
+   "shutdown_s": 61.04,
+   "rejoin_s": 9.95
+  },
+  "baca": {
+   "gagal": {
+    "total": 343,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 74,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 198,
+    "gagal": 2,
+    "gangguan_s": 5.0
+   },
+   "pulih": {
+    "total": 45,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web2": 136,
+   "web3": 138,
+   "web1": 143
+  },
+  "per_lb": {
+   "lb1": 417
+  },
+  "per_db": {
+   "db3": 15,
+   "db1": 226
+  },
+  "csv": [
+   "db-primary-r1-baca.csv",
+   "db-primary-r1-tulis.csv"
+  ]
+ },
+ "gabungan-r1": {
+  "skenario": "gabungan",
+  "putaran": 1,
+  "mulai": "2026-12-15T13:53:46",
+  "aksi": "systemctl stop keepalived di lb1 + stop mysql di db1 (primary), bersamaan",
+  "target": "lb1+db1",
+  "primary_baru": "db3",
+  "waktu": {
+   "vip_pindah_s": 1.88,
+   "primary_baru_s": 1.88,
+   "shutdown_s": 61.9,
+   "vip_kembali_s": 4.17,
+   "rejoin_s": 17.48
+  },
+  "baca": {
+   "gagal": {
+    "total": 342,
+    "gagal": 1,
+    "gangguan_s": 1.0
+   },
+   "pulih": {
+    "total": 111,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 198,
+    "gagal": 2,
+    "gangguan_s": 5.0
+   },
+   "pulih": {
+    "total": 69,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web2": 145,
+   "web3": 160,
+   "web1": 147
+  },
+  "per_lb": {
+   "lb1": 118,
+   "lb2": 334
+  },
+  "per_db": {
+   "db1": 15,
+   "db3": 250
+  },
+  "csv": [
+   "gabungan-r1-baca.csv",
+   "gabungan-r1-tulis.csv"
+  ]
+ },
+ "web-r2": {
+  "skenario": "web",
+  "putaran": 2,
+  "mulai": "2026-12-15T13:55:18",
+  "aksi": "systemctl stop apache2 di web2",
+  "target": "web2",
+  "primary_baru": null,
+  "waktu": {
+   "web_down_s": 3.58,
+   "web_up_s": 3.87
+  },
+  "baca": {
+   "gagal": {
+    "total": 67,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 44,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 45,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 24,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web3": 49,
+   "web1": 46,
+   "web2": 16
+  },
+  "per_lb": {
+   "lb1": 111
+  },
+  "per_db": {
+   "db3": 69
+  },
+  "csv": [
+   "web-r2-baca.csv",
+   "web-r2-tulis.csv"
+  ]
+ },
+ "lb-keepalived-r2": {
+  "skenario": "lb-keepalived",
+  "putaran": 2,
+  "mulai": "2026-12-15T13:55:41",
+  "aksi": "systemctl stop keepalived di lb1",
+  "target": "lb1",
+  "primary_baru": null,
+  "waktu": {
+   "vip_pindah_s": 1.13,
+   "vip_kembali_s": 3.74
+  },
+  "baca": {
+   "gagal": {
+    "total": 51,
+    "gagal": 1,
+    "gangguan_s": 1.0
+   },
+   "pulih": {
+    "total": 43,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 36,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 24,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web1": 31,
+   "web3": 33,
+   "web2": 29
+  },
+  "per_lb": {
+   "lb1": 51,
+   "lb2": 42
+  },
+  "per_db": {
+   "db3": 60
+  },
+  "csv": [
+   "lb-keepalived-r2-baca.csv",
+   "lb-keepalived-r2-tulis.csv"
+  ]
+ },
+ "lb-haproxy-r2": {
+  "skenario": "lb-haproxy",
+  "putaran": 2,
+  "mulai": "2026-12-15T13:56:01",
+  "aksi": "systemctl stop haproxy di lb1",
+  "target": "lb1",
+  "primary_baru": null,
+  "waktu": {
+   "vip_pindah_s": 5.57,
+   "vip_kembali_s": 6.25
+  },
+  "baca": {
+   "gagal": {
+    "total": 77,
+    "gagal": 26,
+    "gangguan_s": 5.24
+   },
+   "pulih": {
+    "total": 56,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 48,
+    "gagal": 18,
+    "gangguan_s": 6.0
+   },
+   "pulih": {
+    "total": 33,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web1": 37,
+   "web3": 36,
+   "web2": 34
+  },
+  "per_lb": {
+   "lb1": 51,
+   "lb2": 56
+  },
+  "per_db": {
+   "db3": 63
+  },
+  "csv": [
+   "lb-haproxy-r2-baca.csv",
+   "lb-haproxy-r2-tulis.csv"
+  ]
+ },
+ "db-primary-r2": {
+  "skenario": "db-primary",
+  "putaran": 2,
+  "mulai": "2026-12-15T13:56:28",
+  "aksi": "systemctl stop mysql di db3 (primary)",
+  "target": "db3",
+  "primary_baru": "db1",
+  "waktu": {
+   "primary_baru_s": 0.44,
+   "shutdown_s": 57.94,
+   "rejoin_s": 11.77
+  },
+  "baca": {
+   "gagal": {
+    "total": 327,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 83,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 195,
+    "gagal": 4,
+    "gangguan_s": 4.0
+   },
+   "pulih": {
+    "total": 48,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web3": 143,
+   "web1": 133,
+   "web2": 134
+  },
+  "per_lb": {
+   "lb1": 410
+  },
+  "per_db": {
+   "db3": 15,
+   "db1": 224
+  },
+  "csv": [
+   "db-primary-r2-baca.csv",
+   "db-primary-r2-tulis.csv"
+  ]
+ },
+ "gabungan-r2": {
+  "skenario": "gabungan",
+  "putaran": 2,
+  "mulai": "2026-12-15T13:57:51",
+  "aksi": "systemctl stop keepalived di lb1 + stop mysql di db1 (primary), bersamaan",
+  "target": "lb1+db1",
+  "primary_baru": "db3",
+  "waktu": {
+   "vip_pindah_s": 1.19,
+   "primary_baru_s": 1.19,
+   "shutdown_s": 58.73,
+   "vip_kembali_s": 3.76,
+   "rejoin_s": 9.99
+  },
+  "baca": {
+   "gagal": {
+    "total": 327,
+    "gagal": 1,
+    "gangguan_s": 1.0
+   },
+   "pulih": {
+    "total": 75,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 195,
+    "gagal": 2,
+    "gangguan_s": 3.0
+   },
+   "pulih": {
+    "total": 45,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web3": 130,
+   "web1": 136,
+   "web2": 135
+  },
+  "per_lb": {
+   "lb1": 82,
+   "lb2": 319
+  },
+  "per_db": {
+   "db1": 15,
+   "db3": 223
+  },
+  "csv": [
+   "gabungan-r2-baca.csv",
+   "gabungan-r2-tulis.csv"
+  ]
+ },
+ "web-r3": {
+  "skenario": "web",
+  "putaran": 3,
+  "mulai": "2026-12-15T13:59:13",
+  "aksi": "systemctl stop apache2 di web2",
+  "target": "web2",
+  "primary_baru": null,
+  "waktu": {
+   "web_down_s": 3.83,
+   "web_up_s": 3.7
+  },
+  "baca": {
+   "gagal": {
+    "total": 68,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 43,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 42,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 27,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web3": 49,
+   "web1": 45,
+   "web2": 17
+  },
+  "per_lb": {
+   "lb1": 111
+  },
+  "per_db": {
+   "db3": 69
+  },
+  "csv": [
+   "web-r3-baca.csv",
+   "web-r3-tulis.csv"
+  ]
+ },
+ "lb-keepalived-r3": {
+  "skenario": "lb-keepalived",
+  "putaran": 3,
+  "mulai": "2026-12-15T13:59:35",
+  "aksi": "systemctl stop keepalived di lb1",
+  "target": "lb1",
+  "primary_baru": null,
+  "waktu": {
+   "vip_pindah_s": 1.1,
+   "vip_kembali_s": 3.76
+  },
+  "baca": {
+   "gagal": {
+    "total": 51,
+    "gagal": 1,
+    "gangguan_s": 1.01
+   },
+   "pulih": {
+    "total": 43,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 33,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 27,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web1": 36,
+   "web3": 31,
+   "web2": 26
+  },
+  "per_lb": {
+   "lb1": 51,
+   "lb2": 42
+  },
+  "per_db": {
+   "db3": 60
+  },
+  "csv": [
+   "lb-keepalived-r3-baca.csv",
+   "lb-keepalived-r3-tulis.csv"
+  ]
+ },
+ "lb-haproxy-r3": {
+  "skenario": "lb-haproxy",
+  "putaran": 3,
+  "mulai": "2026-12-15T13:59:55",
+  "aksi": "systemctl stop haproxy di lb1",
+  "target": "lb1",
+  "primary_baru": null,
+  "waktu": {
+   "vip_pindah_s": 5.67,
+   "vip_kembali_s": 6.2
+  },
+  "baca": {
+   "gagal": {
+    "total": 77,
+    "gagal": 26,
+    "gangguan_s": 5.27
+   },
+   "pulih": {
+    "total": 55,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 48,
+    "gagal": 18,
+    "gangguan_s": 7.0
+   },
+   "pulih": {
+    "total": 33,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web2": 42,
+   "web1": 35,
+   "web3": 29
+  },
+  "per_lb": {
+   "lb1": 49,
+   "lb2": 57
+  },
+  "per_db": {
+   "db3": 63
+  },
+  "csv": [
+   "lb-haproxy-r3-baca.csv",
+   "lb-haproxy-r3-tulis.csv"
+  ]
+ },
+ "db-primary-r3": {
+  "skenario": "db-primary",
+  "putaran": 3,
+  "mulai": "2026-12-15T14:00:22",
+  "aksi": "systemctl stop mysql di db3 (primary)",
+  "target": "db3",
+  "primary_baru": "db1",
+  "waktu": {
+   "primary_baru_s": 0.76,
+   "shutdown_s": 57.98,
+   "rejoin_s": 10.58
+  },
+  "baca": {
+   "gagal": {
+    "total": 327,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 77,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 192,
+    "gagal": 2,
+    "gangguan_s": 4.0
+   },
+   "pulih": {
+    "total": 45,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web1": 132,
+   "web2": 136,
+   "web3": 136
+  },
+  "per_lb": {
+   "lb1": 404
+  },
+  "per_db": {
+   "db3": 15,
+   "db1": 220
+  },
+  "csv": [
+   "db-primary-r3-baca.csv",
+   "db-primary-r3-tulis.csv"
+  ]
+ },
+ "gabungan-r3": {
+  "skenario": "gabungan",
+  "putaran": 3,
+  "mulai": "2026-12-15T14:01:44",
+  "aksi": "systemctl stop keepalived di lb1 + stop mysql di db1 (primary), bersamaan",
+  "target": "lb1+db1",
+  "primary_baru": "db3",
+  "waktu": {
+   "vip_pindah_s": 1.2,
+   "primary_baru_s": 1.2,
+   "shutdown_s": 57.47,
+   "vip_kembali_s": 3.6,
+   "rejoin_s": 11.17
+  },
+  "baca": {
+   "gagal": {
+    "total": 321,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 80,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 189,
+    "gagal": 2,
+    "gangguan_s": 3.0
+   },
+   "pulih": {
+    "total": 45,
+    "gagal": 1,
+    "gangguan_s": 2.0
+   }
+  },
+  "per_web": {
+   "web2": 135,
+   "web3": 132,
+   "web1": 134
+  },
+  "per_lb": {
+   "lb1": 88,
+   "lb2": 313
+  },
+  "per_db": {
+   "db1": 15,
+   "db3": 216
+  },
+  "csv": [
+   "gabungan-r3-baca.csv",
+   "gabungan-r3-tulis.csv"
+  ]
+ }
+}
