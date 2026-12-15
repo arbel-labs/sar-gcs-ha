@@ -76,7 +76,8 @@ lb_distribution.sh 30   : web1=11 web2=10 web3=9
 ## Versi 1 (uji pertama)
 
 Isi dan perilaku failover di bawah ini tetap berlaku di versi 2; yang berubah hanya tata letak dan jumlah teks.
-Gambar versi 1 memperlihatkan tampilan lama.
+Screenshot versi 1 sudah dihapus karena tampilannya digantikan versi 2 (masih ada di riwayat git, commit
+`648f56c`).
 
 ### Isi
 
@@ -87,9 +88,6 @@ Gambar versi 1 memperlihatkan tampilan lama.
 | Peta | Posisi & jejak drone (Leaflet + OpenStreetMap), kartu baterai/sinyal, tombol simulasi 3 drone | tabel `telemetry` |
 | Kejadian | Linimasa perubahan (dicatat browser) + 8 laporan terbaru | selisih status tiap detik |
 | Panduan | 4 komponen + analogi, perintah uji failover, link stats HAProxy | statis |
-
-Gambar: `dashboard-1-ringkasan.png` (normal), `dashboard-2-db1-mati.png` (saat database utama mati),
-`dashboard-3-kejadian.png` (linimasa setelah semua uji), `dashboard-4-peta.png`, `dashboard-5-panduan.png`.
 
 ### Deploy
 
