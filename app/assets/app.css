@@ -573,6 +573,25 @@ tr.is-new td { animation: flash 1.6s ease-out; }
 .tests code b { color: var(--pink); }
 .tests li > span { color: var(--muted); }
 .tests li > span b { color: #e6e7ec; }
+/* Tombol uji (kalau layanan uji di ctrl menjawab) atau perintah terminal (kalau tidak). */
+.tests-card:not(.is-live) .live-only, .tests-card.is-live .term-only { display: none; }
+.tests-card.is-live .tests li { grid-template-columns: 180px 280px minmax(0, 1fr); }
+.guide-panel[data-guide="test"] > :first-child { margin-top: auto; }
+.guide-panel[data-guide="test"] > :last-child { margin-bottom: auto; }
+.tests__act { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.tests__btn { min-width: 158px; justify-content: center; }
+.tests__cmd { font-size: .74rem; color: var(--muted); background: none; padding: 0; }
+.btn--danger { background: rgba(251, 113, 133, .14); color: #fda4af; }
+.btn--danger:hover:not(:disabled) { background: rgba(251, 113, 133, .24); }
+.btn--revive { background: rgba(74, 222, 128, .14); color: var(--ok); }
+.btn--revive:hover:not(:disabled) { background: rgba(74, 222, 128, .24); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.is-busy { opacity: 1; cursor: progress; }
+.tests-log { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 12px; font-size: .82rem; color: var(--muted); }
+.tests-log b { color: var(--text); }
+.tests-log.is-ok b { color: var(--ok); }
+.tests-log.is-bad b { color: var(--bad); }
+.tests-log code { font-size: .74rem; }
 .links { margin-top: 12px; }
 .links a { color: var(--pink); margin-right: 14px; }
 
@@ -582,7 +601,7 @@ tr.is-new td { animation: flash 1.6s ease-out; }
   .step { min-height: clamp(0px, 22vh, 220px); }
 }
 @container guide (max-width: 760px) {
-  .tests li { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .tests li, .tests-card.is-live .tests li { grid-template-columns: minmax(0, 1fr); gap: 5px; }
 }
 @container guide (max-width: 520px) {
   /* HP: judul di atas, 3 kolom (nama lapisan + nilai berwarna sesuai status) */

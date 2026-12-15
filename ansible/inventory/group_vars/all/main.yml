@@ -37,3 +37,8 @@ app_db_password: "{{ vault_app_db_password }}"
 app_db_host_pattern: "192.168.10.%"
 router_rw_port: 6446
 router_ro_port: 6447
+
+# --- Tombol uji failover di dashboard (role uji_api, jalan di ctrl) ---
+# Laptop Windows (host VirtualBox) di jaringan lab: satu-satunya alamat luar yang boleh menekan tombol uji.
+lab_host_ip: 192.168.10.1
+uji_api_port: 8090

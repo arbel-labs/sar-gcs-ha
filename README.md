@@ -54,7 +54,10 @@ Lalu buka:
     (tidak perlu terminal)
   - **Kejadian**: linimasa otomatis (server mati/hidup, VIP pindah, database utama berganti) + data masuk
   - **Panduan**: alur satu laporan drone (klik kartu untuk penjelasan + analogi), ketahanan saat ini
-    (berapa server lagi yang boleh mati), dan perintah untuk uji failover
+    (berapa server lagi yang boleh mati), dan tab **Uji failover**: tombol *Matikan web2 / lb1 / database
+    utama* dan *Pulihkan semua*. Tombol meminta ctrl menjalankan `sudo systemctl stop|start` lewat SSH
+    (layanan `uji-api`, role `uji_api`); hanya bisa dipakai dari laptop ini, dan paling banyak satu server
+    mati per lapisan. Kalau `uji-api` tidak jalan, tab ini menampilkan perintah terminalnya
   - Tombol **Sederhana / Detail** di kanan atas: Sederhana = teks singkat (bawaan), Detail = ditambah
     penjelasan untuk presentasi
 - Stats HAProxy: http://192.168.10.11:8404/stats dan http://192.168.10.12:8404/stats
@@ -115,6 +118,8 @@ SSH key ctrl ada di `.lab/` yang **tidak ikut git**. Melihat isi vault:
 | Dashboard: "Status database tidak bisa dibaca" | normal sebelum Fase 4; setelahnya cek `status.yml`, lalu `db-recover.yml` |
 | Dashboard: daftar database kosong / error izin `replication_group_members` | `site.yml --tags cluster` (memberi user aplikasi izin baca status cluster) |
 | Peta dashboard kosong (hanya titik drone) | ubin peta diambil dari OpenStreetMap, butuh internet di laptop |
+| Tab Uji failover hanya menampilkan perintah terminal (tanpa tombol) | `site.yml --tags app,uji`; cek `vagrant ssh ctrl -c "systemctl status uji-api"` |
+| Tombol uji ditolak ("... masih mati") | sengaja: paling banyak satu server mati per lapisan. Klik *Pulihkan semua* dulu |
 | VIP tidak pindah saat HAProxy lb1 dimatikan | cek `keepalived_check_weight` (harus membuat 150 + weight < 100) |
 | File skrip error `$'\r'` | file tersimpan CRLF; ubah ke LF di VS Code (pojok kanan bawah) |
 

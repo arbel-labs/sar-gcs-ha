@@ -6,6 +6,7 @@
  *   - "satu layar per menu": refit() memeriksa apakah isi menu muat. Kalau tidak, kelas .is-tight menyembunyikan
  *     teks detail dan merapatkan jarak; daftar kejadian/data masuk hanya menampilkan baris yang muat.
  *   - mode Sederhana/Detail disimpan di localStorage; teks tambahan ditandai kelas d-only.
+ *   - tab "Uji failover": tombol yang meminta layanan uji di ctrl (role uji_api) menjalankan systemctl lewat SSH.
  * Teks dari server SELALU dimasukkan dengan textContent (bukan innerHTML), karena drone_id bisa diisi siapa saja.
  * innerHTML hanya dipakai untuk ikon SVG statis di bawah.
  */
@@ -1007,6 +1008,7 @@
       each('[role="tab"][data-guide]', function (x) { x.setAttribute('aria-selected', String(x === t)); });
       each('.guide-panel', function (p) { p.hidden = p.getAttribute('data-guide') !== g; });
       closePop();
+      if (g === 'test') { ujiCheck(); }
       refit();
     });
   });
@@ -1062,6 +1064,206 @@
     });
   }
 
+  // ------------------------------------------------------------------ tombol uji failover (lewat ctrl)
+  /*
+   * Kalau layanan uji di ctrl (role uji_api) bisa dihubungi dari browser ini, tab "Uji failover" menampilkan
+   * tombol. Tombol tidak mematikan apa pun sendiri: ia meminta ctrl menjalankan `sudo systemctl stop|start`
+   * di satu node lewat SSH, perintah yang sama dengan uji dari terminal. Ctrl juga yang menolak aksi yang
+   * membuat satu lapisan tanpa cadangan. Kalau ctrl tidak menjawab, tab kembali menampilkan perintah terminal.
+   */
+  var uji = { url: null, live: false, data: null, running: null, checking: false };
+  var UJI_SERVICE = { web: 'apache2', lb: 'keepalived', db: 'mysql' };
+
+  function secs(ms) { return (ms / 1000).toFixed(1).replace('.', ',') + ' detik'; }
+
+  function ujiFetch(path, opts, ms) {
+    var ac = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ac) { ac.abort(); } }, ms);
+    opts.cache = 'no-store';
+    if (ac) { opts.signal = ac.signal; }
+    return fetch(uji.url + path, opts)
+      .then(function (r) { return r.json().then(function (body) { return { code: r.status, body: body }; }); })
+      .then(function (res) { clearTimeout(timer); return res; }, function (e) { clearTimeout(timer); throw e; });
+  }
+
+  function ujiPanelOpen() {
+    return current === 'guide' && !document.hidden &&
+      !document.querySelector('.guide-panel[data-guide="test"]').hidden;
+  }
+
+  /** Tanya ctrl status layanan tiap node. Gagal / ditolak → tab memakai perintah terminal. */
+  function ujiCheck() {
+    if (!uji.url || uji.checking) { return; }
+    uji.checking = true;
+    ujiFetch('/status', {}, 6000)
+      .then(function (res) {
+        if (res.code !== 200 || !res.body || !res.body.ok) { throw new Error('HTTP ' + res.code); }
+        uji.data = res.body;
+        return true;
+      })
+      .catch(function () { return false; })
+      .then(function (ok) {
+        uji.checking = false;
+        if (uji.live !== ok) {
+          uji.live = ok;
+          $('tests-card').classList.toggle('is-live', ok);
+        }
+        renderUji();
+        refit();
+      });
+  }
+
+  /** Node yang layanannya sedang mati di satu lapisan (menurut ctrl), atau null. */
+  function ujiDown(id) {
+    if (!uji.live || !uji.data) { return null; }
+    var layer = uji.data.layers.filter(function (l) { return l.id === id; })[0];
+    if (!layer) { return null; }
+    var n = layer.nodes.filter(function (x) { return x.states[layer.service] !== 'active'; })[0];
+    return n ? n.name : null;
+  }
+
+  function ujiAnyDown() {
+    return !!uji.data && uji.data.layers.some(function (l) {
+      return l.nodes.some(function (n) {
+        return Object.keys(n.states).some(function (u) { return n.states[u] !== 'active'; });
+      });
+    });
+  }
+
+  /**
+   * Isi tiap baris: kalau ada node yang mati di lapisan itu → tombol "Nyalakan" untuk node tersebut.
+   * Kalau tidak → "Matikan" web2, LB pemegang VIP, atau database utama (sama dengan perintah terminal).
+   */
+  function ujiPlan(data) {
+    var plan = {};
+    var lbs = data.lbs.map(function (x) { return x.name; });
+    var webs = data.webs.map(function (x) { return x.name; });
+
+    var down = ujiDown('web');
+    if (down) {
+      plan.web = { verb: 'start', node: down, res: [{ b: down }, ' hijau lagi dan kembali menerima beban'] };
+    } else {
+      var w = webs[1] || webs[0] || 'web2';
+      plan.web = { verb: 'stop', node: w, res: [{ b: w }, ' merah, bebannya pindah ke web lain'] };
+    }
+
+    down = ujiDown('lb');
+    if (down) {
+      plan.lb = { verb: 'start', node: down, res: down === lbs[0] ? ['VIP kembali ke ', { b: down }] : [{ b: down }, ' kembali siaga'] };
+    } else {
+      var h = holderOf(data) || lbs[0] || 'lb1';
+      var other = lbs.filter(function (n) { return n !== h; })[0] || 'lb2';
+      plan.lb = { verb: 'stop', node: h, res: ['Jalur pindah ke ', { b: other }, ' dalam ±1 detik'] };
+    }
+
+    down = ujiDown('db');
+    if (down) {
+      plan.db = { verb: 'start', node: down, res: [{ b: down }, ' bergabung lagi sebagai cadangan'] };
+    } else if (!data.db.ok || !data.db.primary) {
+      plan.db = { verb: 'stop', node: data.db.primary || 'db1', blocked: true, res: ['Database belum sehat'] };
+    } else {
+      var waiting = data.db.members.filter(function (m) { return m.state !== 'ONLINE'; }).map(function (m) { return m.name; });
+      plan.db = waiting.length
+        ? { verb: 'stop', node: data.db.primary, blocked: true, res: ['Tunggu ', { b: waiting.join(', ') }, ' selesai pulih'] }
+        : { verb: 'stop', node: data.db.primary, res: ['Label "Utama" pindah ke DB lain'] };
+    }
+    Object.keys(plan).forEach(function (k) { plan[k].service = UJI_SERVICE[k]; });
+    return plan;
+  }
+
+  /** parts: teks biasa atau {b: teks tebal}. Hanya dibangun ulang kalau isinya berubah. */
+  function setParts(host, parts) {
+    var key = JSON.stringify(parts);
+    if (host.getAttribute('data-key') === key) { return; }
+    host.setAttribute('data-key', key);
+    clear(host);
+    parts.forEach(function (p) { host.appendChild(typeof p === 'string' ? document.createTextNode(p) : el('b', '', p.b)); });
+  }
+
+  function ujiCommand(a) { return 'ssh ' + a.node + ' sudo systemctl ' + a.verb + ' ' + a.service; }
+
+  function renderUji() {
+    if (!lastData) { return; }
+    var plan = ujiPlan(lastData);
+    var busy = !!uji.running || !!(uji.data && uji.data.busy);
+    each('.tests li[data-layer]', function (li) {
+      var a = plan[li.getAttribute('data-layer')];
+      var btn = li.querySelector('.tests__btn');
+      var mine = !!uji.running && uji.running.node === a.node;
+      btn._uji = a;
+      var cls = 'btn tests__btn live-only ' + (a.verb === 'stop' ? 'btn--danger' : 'btn--revive') + (mine ? ' is-busy' : '');
+      if (btn.className !== cls) { btn.className = cls; }
+      setIcon(btn.querySelector('[data-icon]'), a.verb === 'stop' ? 'stop' : 'play');
+      var label = mine
+        ? (a.verb === 'stop' ? 'Mematikan ' : 'Menyalakan ') + a.node + '…'
+        : (a.verb === 'stop' ? 'Matikan ' : 'Nyalakan ') + a.node;
+      var lbl = btn.querySelector('.tests__lbl');
+      if (lbl.textContent !== label) { lbl.textContent = label; }
+      btn.disabled = !uji.live || busy || !!a.blocked;
+      var code = li.querySelector('.tests__cmd');
+      var cmd = ujiCommand(a);
+      if (code.textContent !== cmd) { code.textContent = cmd; }
+      setParts(li.querySelector('.tests__res'), a.res);
+    });
+    var restore = $('btn-restore');
+    restore.disabled = !uji.live || busy || !ujiAnyDown();
+    restore.textContent = uji.running && uji.running.verb === 'pulihkan' ? 'Memulihkan…' : 'Pulihkan semua';
+  }
+
+  function ujiLog(kind, title, cmd, extra) {
+    var p = $('tests-log');
+    p.hidden = false;
+    p.className = 'tests-log live-only is-' + kind;
+    clear(p);
+    p.appendChild(el('b', '', title));
+    if (cmd) { p.appendChild(el('code', '', cmd)); }
+    if (extra) { p.appendChild(el('span', '', extra)); }
+    refit();
+  }
+
+  function ujiRun(a) {
+    var restore = a.verb === 'pulihkan';
+    var cmd = restore ? null : ujiCommand(a);
+    uji.running = a;
+    ujiLog('run', restore ? 'Memulihkan semua layanan…' : (a.verb === 'stop' ? 'Mematikan ' : 'Menyalakan ') + a.node + '…', cmd);
+    // Dicatat saat diklik, supaya di linimasa sebab (uji) muncul sebelum akibatnya (web mati, VIP pindah, ...).
+    addEvent('info', restore ? 'Uji: pulihkan semua' : 'Uji: ' + (a.verb === 'stop' ? 'matikan ' : 'nyalakan ') + a.node,
+      restore ? 'Lewat tombol dashboard: ctrl menyalakan lagi semua layanan yang mati.'
+        : 'Lewat tombol dashboard: ctrl menjalankan ' + cmd + '.');
+    renderUji();
+    var t0 = Date.now();
+    ujiFetch('/aksi', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ aksi: a.verb, node: restore ? null : a.node })
+    }, 180000)
+      .then(function (res) {
+        var b = res.body || {};
+        if (res.code === 200 && b.ok) {
+          ujiLog('ok', b.pesan, cmd, b.detik !== undefined ? secs(Date.now() - t0) : null);
+        } else {
+          var why = b.pesan || 'Gagal (HTTP ' + res.code + ').';
+          ujiLog('bad', (res.code === 409 ? 'Ditolak: ' : '') + why, cmd);
+          addEvent('info', res.code === 409 ? 'Uji ditolak' : 'Uji gagal', why);
+        }
+      })
+      .catch(function () {
+        ujiLog('bad', 'ctrl tidak menjawab. Coba lagi, atau pakai perintah terminal.', cmd);
+        addEvent('info', 'Uji gagal', 'ctrl tidak menjawab.');
+      })
+      .then(function () { uji.running = null; renderUji(); ujiCheck(); });
+  }
+
+  each('.tests__btn', function (btn) {
+    btn.addEventListener('click', function () {
+      if (btn._uji && !uji.running) { ujiRun(btn._uji); }
+    });
+  });
+  $('btn-restore').addEventListener('click', function () {
+    if (!uji.running) { ujiRun({ verb: 'pulihkan' }); }
+  });
+  setInterval(function () { if (ujiPanelOpen()) { ujiCheck(); } }, 2000);
+
   // ------------------------------------------------------------------ polling status
   var prev = null;
   var failSince = null;
@@ -1107,6 +1309,8 @@
     renderSpot(data, rtt);
     renderLinks(data);
     renderGuideVars(data);
+    if (data.uji_api && uji.url !== data.uji_api) { uji.url = data.uji_api; ujiCheck(); }
+    renderUji();
     updateMap(data.telemetry);
     updateDrones(data.telemetry);
     updateStream(data.telemetry);

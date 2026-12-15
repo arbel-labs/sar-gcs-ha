@@ -174,6 +174,7 @@ Langkah lengkap ada di `edge-mesh/README.md`.
 - [ ] Laporan (Word) mengikuti struktur & rubrik modul P8/P10: topologi sebelum–sesudah, config HAProxy/Keepalived, inventory & playbook, bukti failover, analisis.
 - [ ] Jawab pertanyaan analisis modul dari `docs/catatan-analisis.md`.
 - [ ] Video demo: VIP failover live, failover primary DB, tambah web4/db4 dengan 1 perintah.
+  Failover bisa dipicu dari dashboard (Panduan → Uji failover, mode Detail menampilkan perintah yang dijalankan).
 
 | # | Skenario | Harapan | Metrik |
 |---|---|---|---|

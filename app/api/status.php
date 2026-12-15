@@ -244,6 +244,7 @@ echo json_encode([
     'time_ms' => (int) round(microtime(true) * 1000),
     'elapsed_ms' => (int) round((microtime(true) - $t0) * 1000),
     'vip' => $cfg['vip'] ?? null,
+    'uji_api' => $cfg['uji_api'] ?? null,
     'served_by' => $servedBy,
     'via_lb' => $viaLb,
     'lbs' => $lbs,

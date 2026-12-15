@@ -1,0 +1,22 @@
+# Dikelola Ansible (role uji_api).
+[Unit]
+Description=Uji API: tombol uji failover di dashboard (hanya untuk lab)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User={{ uji_api_user }}
+ExecStart=/usr/bin/python3 {{ uji_api_dir }}/uji_api.py {{ uji_api_conf }}
+Restart=on-failure
+RestartSec=3
+# Tempat socket SSH yang dipakai ulang (ControlPath).
+RuntimeDirectory=uji-api
+RuntimeDirectoryMode=0700
+# Pembatasan: tidak bisa menaikkan hak akses, sistem file hanya-baca (kecuali /run/uji-api).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

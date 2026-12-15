@@ -7,6 +7,7 @@
 #   db          → repo MySQL, MySQL Server, InnoDB Cluster (Fase 4)
 #   router      → MySQL Router di web server (Fase 4)
 #   app         → hanya deploy ulang kode aplikasi
+#   uji         → layanan tombol "Uji failover" di dashboard (di ctrl)
 #
 # Contoh dari Windows:  ./scripts/ctrl.sh ansible-playbook playbooks/site.yml --tags common,web,haproxy
 
@@ -57,3 +58,10 @@
       tags: [haproxy]
     - role: keepalived
       tags: [keepalived]
+
+- name: Tombol uji failover di dashboard (layanan kecil di ctrl)
+  hosts: controller
+  become: true
+  roles:
+    - role: uji_api
+      tags: [uji]

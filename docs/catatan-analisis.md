@@ -217,6 +217,20 @@ selesai satu fase (Claude Code diminta mencatat di sini).
   karena Keepalived tidak terlihat dari dashboard (lihat poin "Batas yang jujur").
 - **Diuji dengan mesin, bukan dikira-kira.** Browser headless membuka 7 ukuran layar (HP 360 px sampai PC
   1920 px) × semua menu × 2 mode = 64 tampilan dan mengukur tinggi halaman: semuanya muat tanpa scroll.
+- **Tombol uji failover = remote untuk perintah yang sama.** Klik "Matikan web2" di dashboard → browser meminta
+  layanan kecil `uji-api` di ctrl → ctrl menjalankan `sudo systemctl stop apache2` di web2 lewat SSH, persis seperti
+  mengetik di terminal. Yang diuji tetap layanan aslinya, bukan animasi. Ibarat latihan kebakaran: alarm uji
+  dibunyikan dari ruang kontrol (ctrl), bukan dari dalam gedung yang sedang diuji.
+- **Kenapa di ctrl, bukan di web server?** ctrl tidak ada di jalur layanan dan sudah punya akses SSH ke semua node
+  (dipakai Ansible). Kalau web server diberi hak mematikan node lain, satu web yang dibobol = seluruh lab bisa
+  dimatikan. Jalur kendali sengaja dipisah dari jalur yang diuji.
+- **Pengaman berlapis.** (1) Hanya menerima dari IP laptop lab. (2) Hanya dari halaman dashboard (header `Origin`)
+  dan wajib JSON, supaya situs lain yang terbuka di browser tidak bisa "menekan" tombol diam-diam (serangan
+  CSRF). (3) Hanya 3 layanan dari inventory, tidak ada perintah bebas: nama node `web2; rm -rf /` ditolak.
+  (4) Paling banyak satu node mati per lapisan, dan DB hanya boleh dimatikan kalau semua anggota ONLINE, jadi
+  tombol ini tidak mungkin menjatuhkan layanan. (5) Semua aksi tercatat di journal beserta IP pengirimnya.
+  Konsep menguji ketahanan dengan sengaja mematikan komponen disebut *chaos engineering* (contoh terkenal:
+  Chaos Monkey milik Netflix); di produksi biasanya ditambah login dan dibatasi jam kerja.
 
 ## Mesh & ECMP (P9)
 

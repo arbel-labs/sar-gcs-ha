@@ -1,0 +1,20 @@
+{#- Dikelola Ansible (role uji_api). Daftar node diambil dari inventory/hosts.ini. -#}
+{%- macro nodes(group) -%}
+[{% for h in groups[group] %}{"name": {{ h | to_json }}, "ip": {{ hostvars[h]['ansible_host'] | to_json }}}{{ ", " if not loop.last }}{% endfor %}]
+{%- endmacro -%}
+{
+  "listen": {{ ansible_host | to_json }},
+  "port": {{ uji_api_port | int }},
+  "allow_ips": {{ uji_api_allow_ips | to_json }},
+  "allow_origins": {{ uji_api_allow_origins | to_json }},
+  "status_url": {{ ('http://' ~ vip_address ~ '/api/status.php') | to_json }},
+  "ssh_user": {{ uji_api_user | to_json }},
+  "ssh_key": {{ uji_api_ssh_key | to_json }},
+  "control_dir": "/run/uji-api",
+  "action_timeout": 150,
+  "layers": [
+    {"id": "lb", "service": "keepalived", "units": ["haproxy", "keepalived"], "nodes": {{ nodes('loadbalancers') }}},
+    {"id": "web", "service": "apache2", "units": ["apache2"], "nodes": {{ nodes('webservers') }}},
+    {"id": "db", "service": "mysql", "units": ["mysql"], "nodes": {{ nodes('dbservers') }}}
+  ]
+}

@@ -1,0 +1,21 @@
+---
+# Tombol "Uji failover" di dashboard. Port dan IP laptop ada di group_vars/all/main.yml
+# (uji_api_port, lab_host_ip), karena role app juga memakainya untuk config.php.
+uji_api_dir: /opt/uji-api
+uji_api_conf: /etc/uji-api.json
+
+# Berjalan sebagai vagrant supaya bisa memakai SSH key lab yang sama dengan Ansible.
+uji_api_user: vagrant
+uji_api_ssh_key: /home/vagrant/.ssh/id_ed25519
+
+# Yang boleh menekan tombol: laptop lab, dan ctrl sendiri (untuk uji dengan curl).
+uji_api_allow_ips:
+  - "{{ lab_host_ip }}"
+  - "{{ ansible_host }}"
+
+# Halaman yang boleh memanggil (header Origin): dashboard lewat VIP, lewat LB, atau langsung ke web server.
+uji_api_allow_origins: >-
+  {{ ['http://' ~ vip_address]
+     + ((groups['loadbalancers'] + groups['webservers'])
+        | map('extract', hostvars, 'ansible_host')
+        | map('regex_replace', '^', 'http://') | list) }}

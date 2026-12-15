@@ -1,0 +1,45 @@
+---
+# Layanan kecil di ctrl untuk tombol "Uji failover" di dashboard. Tombol di browser meminta layanan ini
+# menjalankan `sudo systemctl stop|start <layanan>` di satu node lewat SSH (sama dengan uji dari terminal).
+# Web server tidak diberi hak apa pun untuk mematikan node lain.
+- name: Folder program Uji API
+  ansible.builtin.file:
+    path: "{{ uji_api_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Program Uji API
+  ansible.builtin.copy:
+    src: uji_api.py
+    dest: "{{ uji_api_dir }}/uji_api.py"
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart uji-api
+
+- name: Konfigurasi Uji API (daftar node dari inventory)
+  ansible.builtin.template:
+    src: uji-api.json.j2
+    dest: "{{ uji_api_conf }}"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: python3 -m json.tool %s
+  notify: Restart uji-api
+
+- name: Service systemd uji-api
+  ansible.builtin.template:
+    src: uji-api.service.j2
+    dest: /etc/systemd/system/uji-api.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart uji-api
+
+- name: uji-api menyala sekarang dan saat boot
+  ansible.builtin.systemd:
+    name: uji-api
+    enabled: true
+    state: started

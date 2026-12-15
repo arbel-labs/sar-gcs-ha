@@ -65,7 +65,8 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
     ansible/inventory/hosts.ini        # IP + grup (loadbalancers, webservers, dbservers, db_bootstrap, controller)
     ansible/inventory/group_vars/      # SENGAJA di dalam inventory/ supaya terbaca dari playbook mana pun
     ansible/roles/                     # common, webserver, app, haproxy, keepalived,
-                                       # mysql_repo, mysql_server, innodb_cluster, mysql_router
+                                       # mysql_repo, mysql_server, innodb_cluster, mysql_router,
+                                       # uji_api (tombol uji failover di dashboard, jalan di ctrl)
     ansible/roles/innodb_cluster/files/*.js   # skrip AdminAPI, dijalankan mysqlsh dari ctrl
     ansible/playbooks/site.yml         # bangun semuanya (pakai --tags per fase)
     ansible/playbooks/status.yml       # VIP di LB mana, backend HAProxy, status cluster + quorum
@@ -146,6 +147,12 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   Elemen baru jangan sampai membuat menu jadi `is-scroll`: cek di beberapa ukuran layar (lihat
   `docs/hasil/dashboard.md`). Setelah mengubah `app/`, deploy dengan `--tags app`; URL aset diberi
   `?v=<filemtime>`, jadi reload biasa cukup.
+- Tombol "Uji failover" di dashboard: browser memanggil `uji-api` di ctrl (`192.168.10.40:8090`, role `uji_api`,
+  tag `uji`), yang menjalankan `sudo systemctl stop|start` lewat SSH dengan key Ansible. Web server sengaja tidak
+  diberi hak mematikan node lain. Pengaman di `uji_api.py`: hanya IP laptop (`lab_host_ip`) + ctrl, Origin harus
+  halaman dashboard, POST wajib JSON, hanya keepalived/apache2/mysql dari inventory, paling banyak 1 node mati
+  per lapisan, DB hanya boleh dimatikan kalau semua anggota ONLINE. Jangan dilonggarkan tanpa diskusi.
+  Log aksi: `journalctl -u uji-api` di ctrl.
 - WSL2 aktif membuat VirtualBox berjalan di atas Hyper-V (mode NEM, lebih lambat; di laptop ini boot tetap OK).
   Kalau VM gagal boot, cek ini dulu.
 - `vagrant.exe` di Windows merusak tanda kutip ganda di dalam `vagrant ssh -c`. `scripts/ctrl.sh` karena itu

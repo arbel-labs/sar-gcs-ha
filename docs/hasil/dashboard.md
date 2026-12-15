@@ -73,6 +73,50 @@ probe.py --duration 10  : 50/50 berhasil (semua lewat lb1)
 lb_distribution.sh 30   : web1=11 web2=10 web3=9
 ```
 
+## Tombol uji failover
+
+Tab Panduan → Uji failover. Tombol meminta layanan `uji-api` di ctrl (role `uji_api`, port 8090) menjalankan
+`sudo systemctl stop|start` lewat SSH. Gambar: `dashboard-v2-5-uji-failover.png` (PC, mode Detail, saat db3
+dimatikan dari tombol), `dashboard-v2-6-hp-uji.png` (HP 390×720 Sederhana dan 360×620 Detail).
+
+### Pengaman (diuji dengan curl dari laptop dan dari VM web1)
+
+| Permintaan | Jawaban |
+|---|---|
+| `GET /status` dari laptop | 200, status keepalived/haproxy/apache2/mysql tiap node (0,16 s setelah koneksi SSH pertama) |
+| Header `Origin: http://contoh-jahat.example` | 403 `Halaman ini tidak diizinkan memakai tombol uji.` |
+| POST dengan `Content-Type: text/plain` | 415 `Permintaan harus JSON.` |
+| `{"aksi":"stop","node":"web2; rm -rf /"}` | 400 `Node tidak dikenal.` |
+| `{"aksi":"reboot","node":"web2"}` | 400 `Aksi tidak dikenal.` |
+| Preflight dari dashboard (`Origin: http://192.168.10.10`) | 204 + `Access-Control-Allow-Origin: http://192.168.10.10` |
+| `GET /status` dari web1 (192.168.10.21) | 403 `Tombol uji hanya bisa dipakai dari laptop lab.` |
+| stop web2, lalu stop web1 | web2 200 (0,2 s); web1 409 `web2 masih mati (apache2). Nyalakan dulu supaya layanan tetap jalan.` |
+
+### Uji klik dari dashboard (Edge headless, 1920×940, mode Detail)
+
+| Tombol | Yang terjadi |
+|---|---|
+| Matikan web2 | ctrl selesai 0,5 s; 2,5 s kemudian hero kuning `Ada gangguan, layanan tetap jalan`, chip web2 merah, kejadian `web2 mati` |
+| Nyalakan web2 | web2 hijau lagi 2,8 s kemudian, kejadian `web2 sehat lagi` |
+| Matikan lb1 (pemegang VIP) | ctrl selesai 1,3 s; jalur "Permintaan barusan" jadi `lb2 → web1 → db1`, kejadian `VIP pindah ke lb2` |
+| Nyalakan lb1 | VIP kembali ke lb1 7 s kemudian (prioritas 150 > 100) |
+| Matikan db3 (database utama) | ctrl selesai 7,3 s (MySQL keluar dari grup dengan rapi); db1 jadi utama, chip db3 merah |
+| Nyalakan db3 | tombol DB langsung nonaktif `Tunggu db3 selesai pulih`; aktif lagi 3,8 s kemudian setelah db3 ONLINE |
+| Matikan web2 → Pulihkan semua | `Dinyalakan lagi: web2 (apache2).` dalam 0,5 s |
+
+Linimasa mencatat klik sebelum akibatnya, misalnya `Uji: matikan db3` → `Database utama pindah ke db1` →
+`db3 keluar dari cluster` → `Uji: nyalakan db3` → `db3 sedang pulih` → `db3 kembali bergabung`. Log di ctrl
+(`journalctl -u uji-api`) mencatat tiap aksi, mis. `08:19:53 192.168.10.1 stop db3 -> 200 db3 dimatikan.`
+
+### Tetap satu layar, tetap idempotent
+
+```
+SEMUA MUAT: 39 layar tanpa scroll (mode simple)    # 32 sebelumnya + tab Uji failover di 7 ukuran
+SEMUA MUAT: 39 layar tanpa scroll (mode detail)
+site.yml --tags app,uji run ulang : semua host changed=0
+probe.py --duration 10            : 50/50 berhasil, web1=17 web2=16 web3=17
+```
+
 ## Versi 1 (uji pertama)
 
 Isi dan perilaku failover di bawah ini tetap berlaku di versi 2; yang berubah hanya tata letak dan jumlah teks.

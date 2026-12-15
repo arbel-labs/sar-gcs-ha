@@ -8,6 +8,9 @@ declare(strict_types=1);
  *
  * Tata letak: tiap menu muat satu layar tanpa scroll, di PC maupun HP. Teks tambahan diberi kelas d-only dan
  * hanya tampil di mode "Detail"; penjelasan panjang muncul di popover saat sebuah kartu/server diklik.
+ *
+ * Tombol "Uji failover" tidak mematikan apa pun dari sini: browser meminta layanan uji di ctrl (role uji_api)
+ * menjalankan systemctl lewat SSH. Kalau layanan itu tidak bisa dihubungi, tab menampilkan perintah terminal.
  */
 function asset(string $path): string
 {
@@ -248,31 +251,47 @@ function asset(string $path): string
       </div>
 
       <div class="guide-panel" data-guide="test" role="tabpanel" hidden>
-        <div class="card tests-card">
+        <!-- Tombol (live-only) muncul kalau layanan uji di ctrl bisa dihubungi; kalau tidak, perintah terminal (term-only). -->
+        <div class="card tests-card" id="tests-card">
           <div class="card__head">
             <div>
               <h2>Coba matikan sesuatu</h2>
-              <p class="muted">Jalankan di terminal dari folder proyek, lalu buka Ringkasan. Nyalakan lagi: ganti <code>stop</code> jadi <code>start</code>.</p>
+              <p class="muted term-only">Jalankan di terminal dari folder proyek, lalu buka Ringkasan. Nyalakan lagi: ganti <code>stop</code> jadi <code>start</code>.</p>
+              <p class="muted live-only">Klik tombol, lalu lihat dashboard bereaksi.<span class="d-only"> Tombol meminta ctrl menjalankan perintahnya lewat SSH, sama seperti dari terminal. Paling banyak satu server mati per lapisan.</span></p>
             </div>
+            <button type="button" class="btn btn--ghost live-only" id="btn-restore" disabled>Pulihkan semua</button>
           </div>
           <ol class="tests">
-            <li>
+            <li data-layer="web">
               <strong>Server aplikasi mati</strong>
-              <code>vagrant ssh web2 -c "sudo systemctl stop apache2"</code>
-              <span>web2 merah, bebannya pindah ke web lain</span>
+              <div class="tests__act">
+                <code class="term-only">vagrant ssh web2 -c "sudo systemctl stop apache2"</code>
+                <button type="button" class="btn btn--danger tests__btn live-only" disabled><span data-icon="stop"></span><span class="tests__lbl">Matikan web2</span></button>
+                <code class="tests__cmd live-only d-only">ssh web2 sudo systemctl stop apache2</code>
+              </div>
+              <span class="tests__res">web2 merah, bebannya pindah ke web lain</span>
             </li>
-            <li>
+            <li data-layer="lb">
               <strong>Penjaga pintu mati</strong>
-              <code>vagrant ssh <b data-var="lb">lb1</b> -c "sudo systemctl stop keepalived"</code>
-              <span>Jalur pindah ke <b data-var="lb-other">lb2</b> dalam ±1 detik</span>
+              <div class="tests__act">
+                <code class="term-only">vagrant ssh <b data-var="lb">lb1</b> -c "sudo systemctl stop keepalived"</code>
+                <button type="button" class="btn btn--danger tests__btn live-only" disabled><span data-icon="stop"></span><span class="tests__lbl">Matikan lb1</span></button>
+                <code class="tests__cmd live-only d-only">ssh lb1 sudo systemctl stop keepalived</code>
+              </div>
+              <span class="tests__res">Jalur pindah ke lb2 dalam ±1 detik</span>
             </li>
-            <li>
+            <li data-layer="db">
               <strong>Database utama mati</strong>
-              <code>vagrant ssh <b data-var="primary">db1</b> -c "sudo systemctl stop mysql"</code>
-              <span>Label "Utama" pindah ke DB lain</span>
+              <div class="tests__act">
+                <code class="term-only">vagrant ssh <b data-var="primary">db1</b> -c "sudo systemctl stop mysql"</code>
+                <button type="button" class="btn btn--danger tests__btn live-only" disabled><span data-icon="stop"></span><span class="tests__lbl">Matikan db1</span></button>
+                <code class="tests__cmd live-only d-only">ssh db1 sudo systemctl stop mysql</code>
+              </div>
+              <span class="tests__res">Label "Utama" pindah ke DB lain</span>
             </li>
           </ol>
-          <p class="muted links">Detail teknis HAProxy: <span id="stats-links"></span></p>
+          <p class="tests-log live-only" id="tests-log" role="status" aria-live="polite" hidden></p>
+          <p class="muted links d-only">Detail teknis HAProxy: <span id="stats-links"></span></p>
         </div>
       </div>
     </section>
