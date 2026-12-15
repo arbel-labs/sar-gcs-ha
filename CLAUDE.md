@@ -13,9 +13,10 @@ ditambah lewat inventory + 1 perintah.
 
 ## Status kode
 
-Fase 1–5 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
+Fase 1–6 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
 dari nol dengan satu `site.yml` tanpa error (±14 menit), dan web4/db4 bisa ditambah/dikeluarkan dengan satu
-perintah. Fase 6 (edge mesh, opsional) dan Fase 7 (uji akhir + laporan) belum.
+perintah. Fase 6 (edge mesh, opsional) memakai VM `edge` terpisah (`autostart: false`). Fase 7 (uji akhir +
+laporan) belum.
 Tugas utama: jalankan per fase sesuai `docs/ROADMAP.md`, temukan error, perbaiki di role, verifikasi.
 
 Roadmap, checklist, dan "Cek lulus" tiap fase ada di `docs/ROADMAP.md`. Sebelum membuat rencana,
@@ -53,6 +54,7 @@ Sumber kebenaran: `ansible/inventory/hosts.ini` (harus sama dengan tabel `NODES`
 | db1–db3 | 192.168.10.31–33 | MySQL InnoDB Cluster (single-primary), db1 = seed |
 | db4 | 192.168.10.34 | node tambahan untuk demo scale-out (`autostart: false`) |
 | ctrl | 192.168.10.40 | Ansible controller + MySQL Shell (AdminAPI) |
+| edge | 192.168.10.50 | Fase 6: mesh A/B/C (namespace) + gateway D (`autostart: false`, grup `[mesh]`) |
 
 Sengaja beda dari modul: P10 dan P11 sama-sama memakai .10 dan .21–.24 untuk peran yang berbeda.
 MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi titik mati tunggal.
@@ -66,16 +68,19 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
     ansible/inventory/group_vars/      # SENGAJA di dalam inventory/ supaya terbaca dari playbook mana pun
     ansible/roles/                     # common, webserver, app, haproxy, keepalived,
                                        # mysql_repo, mysql_server, innodb_cluster, mysql_router,
-                                       # uji_api (tombol uji failover di dashboard, jalan di ctrl)
+                                       # uji_api (tombol uji failover di dashboard, jalan di ctrl),
+                                       # edge_mesh (Fase 6: skrip edge-mesh, mesh-ukur, layanan edge-mesh)
     ansible/roles/innodb_cluster/files/*.js   # skrip AdminAPI, dijalankan mysqlsh dari ctrl
     ansible/playbooks/site.yml         # bangun semuanya (pakai --tags per fase)
     ansible/playbooks/status.yml       # VIP di LB mana, backend HAProxy, status cluster + quorum
     ansible/playbooks/db-recover.yml   # setelah semua VM DB pernah mati bersamaan
     ansible/playbooks/scale-in.yml     # keluarkan web4/db4 lagi (-e remove_nodes=web4,db4)
+    ansible/playbooks/edge-mesh.yml    # Fase 6: bangun mesh di VM edge
+    ansible/playbooks/mesh-ukur.yml    # Fase 6: 5 skenario → docs/hasil/fase6-mesh-ukur.md (templates/*.j2)
     app/                               # PHP: index (dashboard) + assets/ (JS/CSS, Leaflet), health, whoami,
                                        # api/telemetry, api/status (JSON untuk dashboard), db.php
     tests/                             # lb_distribution.sh, probe.py, drone_sim.py, bench.sh
-    edge-mesh/                         # Fase 6: batman-adv + ECMP + tc
+    edge-mesh/                         # Fase 6: skrip manual untuk mesh perangkat fisik
     docs/                              # ROADMAP.md, catatan-analisis.md, topologi.svg, hasil/
 
 ## Perintah (dari Git Bash di root repo)
@@ -88,6 +93,9 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - `./scripts/ctrl.sh ansible-playbook playbooks/db-recover.yml`
 - `./scripts/ctrl.sh ansible-playbook playbooks/scale-in.yml -e remove_nodes=web4,db4`, lalu komentari lagi
   web4/db4 di `hosts.ini` dan `vagrant halt web4 db4`
+- Fase 6: `vagrant up edge`, buka komentar baris edge di `hosts.ini`, `playbooks/edge-mesh.yml`, lalu
+  `playbooks/mesh-ukur.yml`; status `./scripts/ctrl.sh ansible mesh -b -a "edge-mesh status"`. Selesai: komentari
+  lagi baris edge, `vagrant halt edge`
 - Uji dari Windows: `./tests/lb_distribution.sh`, `python tests/probe.py`, `python tests/drone_sim.py`
   (di laptop ini `python` = alias Microsoft Store; pakai `py -X utf8 ...`. `probe.py --duration N` berhenti sendiri,
   cocok untuk dijalankan di background)
@@ -158,3 +166,11 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - `vagrant.exe` di Windows merusak tanda kutip ganda di dalam `vagrant ssh -c`. `scripts/ctrl.sh` karena itu
   mengirim perintah sebagai base64; jangan dikembalikan ke `-c "... ${CMD}"` biasa.
 - Fase 6: ECMP butuh `net.ipv4.fib_multipath_hash_policy=1` (hash L4), kalau tidak semua flow lewat satu jalur.
+  sysctl berlaku per namespace: hash policy di A, `ip_forward` di B/C/D.
+- Fase 6: relay B/C wajib `send_redirects=0` dan A `accept_redirects=0`. Kalau tidak, relay mengirim ICMP redirect
+  ("langsung ke D") dan A melangkahi rute ECMP. Bridge Loop Avoidance batman dimatikan: dengan BLA aktif, ARP
+  broadcast antar namespace hilang (unicast tetap jalan).
+- Fase 6: ujung pengukuran = alamat lab D (192.168.10.50), bukan 10.10.10.4 (satu subnet dengan bat0, tidak lewat
+  ECMP) dan bukan ctrl (kartu jaringan VirtualBox menghabiskan CPU VM edge duluan). UDP diukur dengan pengirim
+  bawaan `mesh-ukur`, bukan `iperf3 -u`: iperf3 3.16 mengatur laju UDP dengan busy-loop (CPU 100%, loss palsu).
+  Prediksi jalur pakai `ip route get ... from 10.10.10.1` (tanpa `from`, hash dihitung dengan IP asal 0.0.0.0).

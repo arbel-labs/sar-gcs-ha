@@ -16,6 +16,9 @@ fi
 
 ip link set "$IFACE" up
 batctl meshif bat0 interface add "$IFACE" 2>/dev/null || batctl if add "$IFACE"
+# Bridge Loop Avoidance hanya berguna kalau bat0 di-bridge ke LAN; di sini bat0 di-routing. Di lab VM (namespace)
+# BLA aktif membuat ARP broadcast antar node hilang (unicast tetap jalan), jadi dimatikan.
+batctl meshif bat0 bridge_loop_avoidance 0
 ip link set bat0 up
 ip addr replace "$ADDR" dev bat0
 

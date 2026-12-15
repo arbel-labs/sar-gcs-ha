@@ -1,0 +1,75 @@
+---
+# Fase 6: ukur edge mesh dalam 5 skenario, lalu tulis docs/hasil/fase6-mesh-ukur.md (+ .json mentah).
+#   ./scripts/ctrl.sh ansible-playbook playbooks/mesh-ukur.yml              (±5 menit)
+#   ./scripts/ctrl.sh ansible-playbook playbooks/mesh-ukur.yml -e mesh_dur=30
+#
+# Butuh mesh sudah dibangun (playbooks/edge-mesh.yml). Tiap skenario: atur rute A (single / ECMP / weighted)
+# dan pembatas relay B/C, lalu mesh-ukur mengukur ping, TCP 16 flow, dan UDP 32 flow beban tetap.
+# Sesudahnya mesh dikembalikan ke keadaan awal (ECMP 1:1, relay 20/20 Mbit).
+
+- name: Ukur edge mesh (single vs ECMP vs weighted, lalu B 20 / C 5 Mbit)
+  hosts: mesh
+  become: true
+  gather_facts: false
+  vars:
+    mesh_dur: 15
+    mesh_gcs: "{{ hostvars[groups['controller'][0]]['ansible_host'] }}"
+    # udp = beban UDP total (Mbit/s). 30 > kapasitas 1 relay (20) tapi < 2 relay (40);
+    # 20 = pas kapasitas B saja, untuk pertanyaan lanjutan B 20 / C 5.
+    mesh_scenarios:
+      - { label: single, judul: "Single path (semua lewat B)", route: "single", rate: "20mbit 20mbit", udp: 30 }
+      - { label: ecmp-1-1, judul: "ECMP 1:1", route: "ecmp", rate: "20mbit 20mbit", udp: 30 }
+      - { label: weighted-3-1, judul: "Weighted 3:1", route: "weighted 3 1", rate: "20mbit 20mbit", udp: 30 }
+      - { label: b20c5-ecmp-1-1, judul: "B 20 / C 5, ECMP 1:1", route: "ecmp", rate: "20mbit 5mbit", udp: 20 }
+      - { label: b20c5-weighted-4-1, judul: "B 20 / C 5, weighted 4:1", route: "weighted 4 1", rate: "20mbit 5mbit",
+          udp: 20 }
+  tasks:
+    - name: Status mesh sebelum ukur (tetangga batman, jalur, rute, pembatas)
+      ansible.builtin.command: edge-mesh status
+      register: mesh_status
+      changed_when: false
+
+    - name: Ukur skenario
+      block:
+        - name: Ukur {{ item.judul }}
+          ansible.builtin.shell: |
+            set -e
+            edge-mesh route {{ item.route }} >/dev/null
+            edge-mesh shape {{ item.rate }} >/dev/null
+            sleep 2
+            mesh-ukur --label {{ item.label }} --target {{ ansible_host }} --gcs {{ mesh_gcs }} \
+              --udp-mbit {{ item.udp }} --dur {{ mesh_dur }}
+          loop: "{{ mesh_scenarios }}"
+          loop_control:
+            label: "{{ item.label }}"
+          register: mesh_runs
+          changed_when: false
+      always:
+        - name: Kembalikan keadaan awal mesh
+          ansible.builtin.command: edge-mesh default
+          changed_when: false
+
+    - name: Uji ujung ke ujung, drone di A → mesh → D (NAT) → VIP → web → DB
+      ansible.builtin.command: ip netns exec A drone-sim --duration 10 --interval 1
+      register: mesh_drone
+      changed_when: false
+
+    - name: Kumpulkan hasil
+      ansible.builtin.set_fact:
+        mesh_hasil: "{{ mesh_runs.results | map(attribute='stdout') | map('from_json') | list }}"
+
+    - name: Simpan hasil mentah (JSON)
+      ansible.builtin.copy:
+        content: "{{ mesh_hasil | to_nice_json(indent=1) }}\n"
+        dest: /vagrant/docs/hasil/fase6-mesh-ukur.json
+        mode: "0644"
+      delegate_to: localhost
+      become: false
+
+    - name: Tulis tabel hasil docs/hasil/fase6-mesh-ukur.md
+      ansible.builtin.template:
+        src: templates/fase6-mesh-ukur.md.j2
+        dest: /vagrant/docs/hasil/fase6-mesh-ukur.md
+        mode: "0644"
+      delegate_to: localhost
+      become: false

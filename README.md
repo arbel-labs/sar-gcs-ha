@@ -100,6 +100,19 @@ Mengeluarkan lagi (supaya demo bisa diulang dan RAM laptop longgar):
 Jangan sekadar mematikan VM db4 tanpa `scale-in.yml`: cluster tetap menghitung 4 anggota, sehingga toleransi
 gagalnya turun ke 0.
 
+## Edge mesh drone (Fase 6, opsional)
+
+Satu VM `edge` (384 MB) berisi node mesh A (drone), B dan C (relay) sebagai network namespace; VM-nya sendiri
+adalah gateway D ke jaringan lab. batman-adv membentuk mesh, ECMP di A membagi flow ke B dan C.
+
+1. `vagrant up edge`
+2. Buka komentar baris `edge` di `ansible/inventory/hosts.ini` (grup `[mesh]`).
+3. `./scripts/ctrl.sh ansible-playbook playbooks/edge-mesh.yml`
+4. `./scripts/ctrl.sh ansible-playbook playbooks/mesh-ukur.yml` (±5 menit, hasil ke `docs/hasil/fase6-mesh-ukur.md`)
+
+Status: `./scripts/ctrl.sh ansible mesh -b -a "edge-mesh status"`. Selesai: komentari lagi baris `edge`, lalu
+`vagrant halt edge`. Rincian dan skrip manual untuk perangkat fisik: `edge-mesh/README.md`.
+
 ## Rahasia
 
 Password dibuat acak oleh `scripts/provision-ctrl.sh` dan disimpan di
@@ -131,6 +144,6 @@ scripts/               provisioning Vagrant + ctrl.sh (jalankan perintah di ctrl
 ansible/               ansible.cfg, inventory + group_vars, roles, playbooks
 app/                   PHP: dashboard (index + assets/), health, whoami, API telemetry & status
 tests/                 uji distribusi, probe downtime, simulator drone, benchmark
-edge-mesh/             Fase 6: batman-adv + ECMP + tc (opsional)
+edge-mesh/             Fase 6: skrip manual mesh fisik (versi VM otomatis: role edge_mesh)
 docs/                  ROADMAP, catatan analisis, topologi, hasil uji
 ```

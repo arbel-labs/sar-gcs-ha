@@ -234,13 +234,53 @@ selesai satu fase (Claude Code diminta mencatat di sini).
 
 ## Mesh & ECMP (P9)
 
+Bukti dan angka lengkap: `docs/hasil/fase6-mesh.md`.
+
+- **Empat node dalam satu VM (network namespace).** A, B, C adalah namespace: tumpukan jaringan terpisah (kartu,
+  IP, tabel rute, sysctl sendiri) di dalam satu kernel; VM-nya sendiri jadi D. Analogi: satu gedung, empat
+  kantor, tiap kantor punya resepsionis dan buku alamat sendiri; kabel veth = pipa yang menghubungkan dua kantor.
+  Alasannya RAM: empat VM tambahan tidak muat di laptop. Teknik yang sama dipakai Docker dan emulator jaringan
+  (Mininet).
+- **batman vs ECMP: dua lapisan, dua tugas.** batman-adv (lapisan 2) menyatukan semua node menjadi satu "switch
+  virtual" dan memilih **satu** jalur terbaik ke tiap node (tabel originator: ke D lewat B, TQ tertinggi). ECMP
+  (lapisan 3, di A) memutuskan relay mana yang jadi gerbang tiap flow, sehingga B **dan** C terpakai. Analogi:
+  batman = GPS yang selalu memilih satu jalan tercepat; ECMP = petugas di persimpangan yang membagi mobil ke
+  dua jalan.
 - **Hash L3 vs L4.** Default Linux memilih jalur ECMP dari IP asal + tujuan saja, jadi semua flow A → GCS lewat
-  satu jalur. `fib_multipath_hash_policy=1` memasukkan port, sehingga flow berbeda bisa lewat jalur berbeda.
-- **Satu koneksi TCP tidak dipecah.** Pembagian baru terlihat dengan banyak flow (`iperf3 -P 8`).
-- **B 20 Mbps, C 5 Mbps.** Pembagian 1:1 membuat jalur C jenuh duluan. Bobot sebanding kapasitas (4:1)
-  lebih masuk akal; buktikan dengan pengukuran.
-- **Kanal radio sama.** Dua jalur di kanal yang sama saling berebut udara, jadi kapasitas total tidak naik
-  dua kali lipat.
+  satu jalur. `fib_multipath_hash_policy=1` memasukkan port (5-tuple), sehingga flow berbeda bisa lewat jalur
+  berbeda. sysctl berlaku per namespace, jadi disetel di A.
+- **Satu koneksi tidak dipecah.** ECMP membagi per flow, bukan per paket (supaya paket satu koneksi tidak tiba
+  acak-urutan). Pembagian baru terlihat dengan banyak flow: 16 flow TCP, 32 flow UDP.
+- **Single vs ECMP (relay 20/20 Mbit).** TCP 18,6 → 37,7 Mbit/s (×2). Video 30 Mbit/s lewat satu relay: loss 34 %,
+  delay 58–63 ms (antrean penuh); dibagi dua relay: loss 0 %, delay 0,6 ms.
+- **Bobot harus sebanding kapasitas.** Pada relay yang sama kuat, bobot 3:1 justru membuat B kebanjiran (loss
+  24 % di B, C menganggur). Pertanyaan lanjutan B 20 / C 5: ECMP 1:1 mengirim 9,4 Mbit/s ke jalur 5 Mbit/s, jadi
+  C kehilangan 47 % dan delay 101 ms padahal B longgar; bobot 4:1 (= 20:5) membuat loss 0 %. Analogi: dua gerbang
+  tol, satu punya 4 loket dan satu punya 1 loket; mobil dibagi 4:1, bukan rata.
+- **TCP vs UDP.** TCP memperlambat diri sampai muat di jalurnya, jadi total TCP sama saja untuk bobot berapa pun
+  (37,7 vs 37,8; 23,5 vs 23,5 = 20 + 5 dikurangi overhead). UDP berbeban tetap (video, telemetri real-time) tidak
+  bisa melambat, jadi kelebihan beban langsung jadi paket hilang. Analogi: TCP = mobil yang mengerem saat macet;
+  UDP = ban berjalan yang tidak bisa dihentikan, barang yang tidak muat jatuh. Bobot ECMP penting justru untuk
+  trafik jenis kedua.
+- **Bobot = peluang, bukan jatah pasti.** Linux membagi ruang hash sesuai bobot; tiap flow jatuh ke satu sisi.
+  Dengan 32 flow, 3:1 dan 4:1 sama-sama menghasilkan 28/4, dan setelah reboot pembagian 1:1 berubah dari 17/15
+  ke 18/14 (kunci hash diacak tiap boot). Makin banyak flow, makin dekat ke rasio bobot.
+- **ICMP redirect harus dimatikan.** Relay menerima paket dari A lewat bat0 dan meneruskannya lewat bat0 juga,
+  jadi Linux mengira A salah alamat dan mengirim ICMP redirect: "langsung saja ke D". Kalau A menurut, relay
+  dilangkahi. Terbukti: dengan redirect aktif, counter relay B jadi 0 MB dan pembatas 20 Mbit/s ikut terlewati
+  (TCP 2,3 Gbit/s). Analogi: kurir yang dibilang resepsionis "lain kali langsung saja ke gudang", lalu tidak lagi
+  lewat pos jaga. Perbaikan: B/C `send_redirects=0`, A `accept_redirects=0`.
+- **Kapasitas radio disimulasikan dengan `tbf`** (token bucket) di bat0 relay, hanya untuk paket yang diteruskan
+  ke D. Paket kendali batman tidak ikut dibatasi, jadi mesh tidak "putus" saat jalur penuh. Antrean dibatasi
+  50 ms; delay ±60 ms saat jenuh adalah tanda antrean itu penuh.
+- **Ujung pengukuran di gateway D, bukan ctrl.** Yang diteliti kapasitas relay. Ke ctrl, tiap paket harus keluar
+  lewat kartu VirtualBox yang mahal untuk CPU: uji 5 detik molor jadi 40 detik dengan CPU 100 %. Pengukuran yang
+  sehat menghilangkan leher botol lain dulu (CPU VM saat uji: 2–13 %). Jalur sampai lab tetap dibuktikan dengan
+  ping (±1 ms) dan 30 telemetry drone dari A yang tertulis di DB lewat VIP.
+- **Bridge Loop Avoidance dimatikan.** Fitur batman untuk mesh yang di-bridge ke LAN (mencegah loop kalau ada dua
+  gateway ke LAN yang sama). Di sini bat0 di-routing, dan dengan BLA aktif ARP antar namespace hilang.
+- **Kanal radio sama.** Di Wi-Fi nyata, dua relay di kanal yang sama saling berebut udara, jadi kapasitas total
+  tidak naik dua kali lipat seperti di lab ini. Lab ini membandingkan antar skenario, bukan angka absolut.
 
 ## Ide pengembangan (kalau ada waktu)
 

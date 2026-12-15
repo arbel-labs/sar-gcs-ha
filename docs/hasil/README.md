@@ -9,7 +9,7 @@ Penamaan: `fase<N>-<skenario>.<ext>`, misalnya:
 - `fase3-failover.md` — tabel detik gangguan 5 skenario P10
 - `fase4-primary-mati.csv` — output `python tests/drone_sim.py --csv ...`
 - `fase5-scaleout.md` — waktu provisioning web4/db4, output `status.yml`
-- `fase6-ecmp-*.txt` — output `edge-mesh/measure.sh`
+- `fase6-mesh-ukur.md` / `.json` — tabel 5 skenario dari `playbooks/mesh-ukur.yml` (otomatis); analisisnya di `fase6-mesh.md`
 - `screenshot/` — tangkapan layar dashboard, stats HAProxy, terminal
 
 Untuk tiap skenario, catat: waktu mulai, aksi yang dilakukan (perintah persis), hasil yang diharapkan,

@@ -1,0 +1,15 @@
+# {{ ansible_managed }}
+# Bangun edge mesh (namespace A/B/C + gateway D) setiap VM edge menyala.
+[Unit]
+Description=Edge mesh lab Fase 6 (batman-adv + ECMP, drone -> relay -> gateway)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/edge-mesh up
+ExecStop=/usr/local/sbin/edge-mesh down
+
+[Install]
+WantedBy=multi-user.target

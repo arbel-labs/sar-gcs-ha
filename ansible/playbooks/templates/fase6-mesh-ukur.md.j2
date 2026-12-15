@@ -1,0 +1,75 @@
+{#- Dirender oleh playbooks/mesh-ukur.yml. Variabel: mesh_hasil (list hasil mesh-ukur), mesh_scenarios,
+    mesh_status, mesh_drone, mesh_dur. -#}
+{%- macro f(x, d=1) -%}{{ ('%.' ~ d ~ 'f') | format(x | float) if x is not none else '–' }}{%- endmacro -%}
+# Fase 6 — Hasil ukur edge mesh
+
+> Dibuat otomatis oleh `playbooks/mesh-ukur.yml` pada {{ now(fmt='%Y-%m-%d %H:%M') }} WIB. Jangan diedit tangan:
+> jalankan ulang playbook. Data mentah: `fase6-mesh-ukur.json`. Analisis: `fase6-mesh.md`.
+
+Semua uji dari node **A** (drone, 10.10.10.1) lewat relay **B** / **C** ke gateway **D** ({{ ansible_host }}),
+{{ mesh_dur }} detik per uji:
+
+- **TCP**: `iperf3 -P 16` ke server iperf3 di D. TCP menyesuaikan lajunya sendiri (seperti upload foto).
+- **UDP**: 32 flow beban tetap (port asal 41001–41032, paket 1200 byte), pengirim/penerima `mesh-ukur`.
+  Seperti video drone: laju tidak turun walau jalur penuh, jadi kelebihan beban = paket hilang.
+- **Pembatas**: `tbf` di bat0 relay (kapasitas "radio" relay ke D). Flow per relay ditentukan dengan
+  `ip route get` (5-tuple yang sama dengan paket sungguhan) dan dicocokkan dengan counter `tx_bytes` bat0 relay.
+
+## Ringkasan
+
+| # | Skenario | Batas B / C | TCP total | UDP dikirim → diterima | UDP loss | Delay UDP rata-rata / p95 |
+|---|---|---|---|---|---|---|
+{% for r in mesh_hasil %}
+| {{ loop.index }} | {{ mesh_scenarios[loop.index0].judul }} | {{ r.rate.B }} / {{ r.rate.C }} | {{ f(r.tcp.mbps) }} Mbit/s | {{ f(r.udp.offered_mbit) }} → {{ f(r.udp.recv_mbit) }} Mbit/s | {{ f(r.udp.loss_pct, 2) }} % | {{ f(r.udp.delay_avg_ms, 2) }} / {{ f(r.udp.delay_p95_ms, 2) }} ms |
+{% endfor %}
+
+## Pembagian per relay
+
+UDP (beban tetap):
+
+| # | Skenario | Flow B / C | Lewat B: dikirim → diterima, loss, delay p95 | Lewat C: dikirim → diterima, loss, delay p95 | Counter bat0 B / C |
+|---|---|---|---|---|---|
+{% for r in mesh_hasil %}
+{% set b = r.udp.per_relay.B %}{% set c = r.udp.per_relay.C %}
+| {{ loop.index }} | {{ mesh_scenarios[loop.index0].judul }} | {{ b.flows }} / {{ c.flows }} | {{ f(b.offered_mbit) }} → {{ f(b.recv_mbit) }} Mbit/s, {{ f(b.loss_pct, 2) }} %, {{ f(b.delay_p95_ms, 2) }} ms | {{ f(c.offered_mbit) }} → {{ f(c.recv_mbit) }} Mbit/s, {{ f(c.loss_pct, 2) }} %, {{ f(c.delay_p95_ms, 2) }} ms | {{ r.udp.relay_mb.B }} / {{ r.udp.relay_mb.C }} MB ({{ r.udp.share_b_pct }} % lewat B) |
+{% endfor %}
+
+TCP (menyesuaikan laju):
+
+| # | Skenario | Flow B / C | Data lewat B / C | Porsi B | Retransmisi |
+|---|---|---|---|---|---|
+{% for r in mesh_hasil %}
+| {{ loop.index }} | {{ mesh_scenarios[loop.index0].judul }} | {{ r.tcp.flows.B }} / {{ r.tcp.flows.C }} | {{ r.tcp.relay_mb.B }} / {{ r.tcp.relay_mb.C }} MB | {{ r.tcp.share_b_pct }} % | {{ r.tcp.retransmits }} |
+{% endfor %}
+
+## Latensi saat jaringan sepi (ping 30×)
+
+| # | Skenario | A → D (mesh saja): rata-rata / maks | A → ctrl (sampai lab): rata-rata / maks | Loss |
+|---|---|---|---|---|
+{% for r in mesh_hasil %}
+| {{ loop.index }} | {{ mesh_scenarios[loop.index0].judul }} | {{ f(r.ping_mesh.avg_ms, 3) }} / {{ f(r.ping_mesh.max_ms, 3) }} ms | {{ f(r.ping_gcs.avg_ms, 3) }} / {{ f(r.ping_gcs.max_ms, 3) }} ms | {{ r.ping_mesh.loss_pct }} % / {{ r.ping_gcs.loss_pct }} % |
+{% endfor %}
+
+## CPU VM edge selama uji
+
+Memastikan yang terukur adalah kapasitas relay, bukan CPU VM (1 vCPU) yang habis.
+
+| # | Skenario | CPU sibuk saat TCP | CPU sibuk saat UDP | Durasi TCP (iperf3) |
+|---|---|---|---|---|
+{% for r in mesh_hasil %}
+| {{ loop.index }} | {{ mesh_scenarios[loop.index0].judul }} | {{ r.tcp.cpu_busy_pct }} % | {{ r.udp.cpu_busy_pct }} % | {{ r.tcp.seconds }} s |
+{% endfor %}
+
+## Keadaan mesh sebelum diukur (`edge-mesh status`)
+
+```
+{{ mesh_status.stdout }}
+```
+
+## Ujung ke ujung: drone di A → mesh → D (NAT) → VIP → web → DB
+
+`ip netns exec A drone-sim --duration 10 --interval 1`
+
+```
+{{ mesh_drone.stdout_lines[-7:] | join('\n') }}
+```

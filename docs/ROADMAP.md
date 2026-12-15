@@ -160,13 +160,17 @@ vagrant up web4 db4
 ## Fase 6 — (Opsional) Edge: drone → GCS lewat mesh + ECMP (P9)
 
 Tujuan: trafik 3 drone (video, telemetri, deteksi objek) tidak menumpuk di satu relay.
-Langkah lengkap ada di `edge-mesh/README.md`.
+Langkah lengkap ada di `edge-mesh/README.md`. Selesai 2026-12-15, bukti: `docs/hasil/fase6-mesh.md`.
 
-- [ ] Topologi A (sumber) — B, C (relay) — D (gateway ke 192.168.10.0/24), server iperf3 di ctrl.
-- [ ] Skenario single path vs ECMP 1:1 vs weighted; ukur throughput, latensi, jitter/loss, trafik per relay.
-- [ ] Pertanyaan lanjutan modul (B 20 Mbps, C 5 Mbps): batasi dengan `shape.sh`, bandingkan ECMP 1:1 vs 4:1.
+- [x] Topologi A (sumber) — B, C (relay) — D (gateway ke 192.168.10.0/24) dalam satu VM `edge` (A/B/C =
+  network namespace, D = VM-nya), role `edge_mesh`, `playbooks/edge-mesh.yml`. Server iperf3 di D.
+- [x] Skenario single path vs ECMP 1:1 vs weighted; ukur throughput, latensi, loss/delay, trafik per relay
+  (`playbooks/mesh-ukur.yml`, alat `mesh-ukur`).
+- [x] Pertanyaan lanjutan modul (B 20 Mbps, C 5 Mbps): `edge-mesh shape 20mbit 5mbit`, ECMP 1:1 vs 4:1.
 
-**Cek lulus:** tabel 3 skenario + counter relay membuktikan trafik terbagi.
+**Cek lulus:** tabel 3 skenario + counter relay membuktikan trafik terbagi. ✅ ECMP 1:1: 32 flow → B 17 / C 15,
+counter relay 53 / 47 %, TCP 18,6 → 37,7 Mbit/s, loss video 34 % → 0 %. B20/C5: loss 21,9 % (1:1) → 0 % (4:1).
+Run kedua `edge-mesh.yml` `changed=0`; mesh terbangun lagi setelah reboot.
 
 ## Fase 7 — Uji, ukur, dokumentasi
 

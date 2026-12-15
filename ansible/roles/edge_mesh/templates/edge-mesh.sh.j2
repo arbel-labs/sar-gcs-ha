@@ -1,0 +1,204 @@
+#!/usr/bin/env bash
+# {{ ansible_managed }}
+#
+# Edge mesh lab Fase 6 (P9) di dalam satu VM:
+#
+#   A (drone) ──┬── B (relay) ──┐
+#               └── C (relay) ──┴── D (gateway, VM ini) ── {{ lab_interface }} ── {{ mesh_dst }} (lab)
+#
+#   A, B, C = network namespace; D = namespace utama VM. Kabel = veth, mesh = batman-adv (bat0).
+#
+#   edge-mesh up                       bangun topologi (idempotent; dipanggil edge-mesh.service)
+#   edge-mesh down                     bongkar topologi
+#   edge-mesh route single             A → lab hanya lewat B
+#   edge-mesh route ecmp               A → lab lewat B dan C, bobot 1:1
+#   edge-mesh route weighted WB WC     A → lab lewat B dan C, bobot WB:WC (mis. 4 1)
+#   edge-mesh shape RATE_B RATE_C      batasi upload relay (mis. 20mbit 5mbit; "off" = tanpa batas)
+#   edge-mesh default                  kembali ke keadaan awal: {{ mesh_route_default }}{{ (' ' ~ mesh_weight_b ~ ':' ~ mesh_weight_c) if mesh_route_default == 'weighted' else '' }}, relay {{ mesh_rate_b }} / {{ mesh_rate_c }}
+#   edge-mesh status                   tetangga batman, rute A, pembatas B/C
+#   edge-mesh paths [N]                jalur yang dipilih ECMP untuk N flow contoh (port asal berbeda)
+set -euo pipefail
+
+LAB_IF="{{ lab_interface }}"
+LAB_NET="{{ mesh_dst }}"
+MESH_NET="{{ mesh_net }}"
+LAB_D="{{ ansible_host }}"   # alamat lab gateway D (server iperf3 + penerima UDP mesh-ukur)
+MTU={{ mesh_veth_mtu }}
+PREFIX="${MESH_NET#*/}"
+NODES="A B C D"
+LINKS="A-B A-C B-D C-D"
+declare -A ADDR=({% for n, a in mesh_addr.items() %}[{{ n }}]={{ a }}{{ ' ' if not loop.last }}{% endfor %})
+declare -A PERAN=([A]="drone" [B]="relay" [C]="relay" [D]="gateway")
+
+# Jalankan perintah di node tertentu. D = namespace utama, jadi tanpa "ip netns exec".
+di() { local n=$1; shift; if [ "$n" = D ]; then "$@"; else ip netns exec "$n" "$@"; fi; }
+netns_arg() { [ "$1" = D ] || echo "netns $1"; }
+sysctl_di() { di "$1" sysctl -qw "${@:2}"; }
+
+up() {
+  modprobe batman-adv
+
+  for n in A B C; do
+    ip netns list | grep -qx "$n\( .*\)\?" || ip netns add "$n"
+    ip -n "$n" link set lo up
+    # Mesh ini IPv4 saja. Kartu baru di namespace tidak diberi IPv6 (tanpa paket RS/MLD yang ikut membebani mesh).
+    sysctl_di "$n" net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1
+  done
+
+  # A hanya pengirim: hash ECMP per flow (5-tuple), dan tolak ICMP redirect supaya rute ECMP tidak dilangkahi.
+  sysctl_di A net.ipv4.fib_multipath_hash_policy=1 \
+    net.ipv4.conf.all.accept_redirects=0 net.ipv4.conf.default.accept_redirects=0
+  # B, C meneruskan paket ke D. Paket masuk & keluar lewat bat0 yang sama, jadi Linux ingin mengirim
+  # ICMP redirect ("langsung saja ke D") ke A. Itu dimatikan: A harus tetap lewat relay pilihan ECMP.
+  for n in B C; do
+    sysctl_di "$n" net.ipv4.ip_forward=1 \
+      net.ipv4.conf.all.send_redirects=0 net.ipv4.conf.default.send_redirects=0
+  done
+  sysctl_di D net.ipv4.ip_forward=1
+
+  # Kabel: veth bernama ke-<tetangga>, mis. di A ada ke-b dan ke-c.
+  for l in $LINKS; do
+    local x=${l%-*} y=${l#*-}
+    local ix="ke-${y,,}" iy="ke-${x,,}"
+    di "$x" ip link show "$ix" >/dev/null 2>&1 && continue
+    # shellcheck disable=SC2046
+    ip link add "$ix" $(netns_arg "$x") mtu "$MTU" type veth peer name "$iy" $(netns_arg "$y") mtu "$MTU"
+  done
+
+  for n in $NODES; do
+    di "$n" ip link show bat0 >/dev/null 2>&1 || di "$n" ip link add bat0 type batadv
+    # Bridge Loop Avoidance hanya berguna kalau bat0 di-bridge ke LAN. Di sini bat0 di-routing, dan dengan BLA
+    # aktif ARP broadcast antar node hilang (unicast tetap jalan), jadi dimatikan.
+    di "$n" batctl meshif bat0 bridge_loop_avoidance 0
+    for ifc in $(di "$n" ls /sys/class/net | grep '^ke-'); do
+      [ "$n" = D ] && sysctl_di D "net.ipv6.conf.$ifc.disable_ipv6=1"
+      di "$n" ip link set "$ifc" master bat0
+      di "$n" ip link set "$ifc" up
+    done
+    [ "$n" = D ] && sysctl_di D net.ipv6.conf.bat0.disable_ipv6=1
+    [ "$n" = A ] && sysctl_di A net.ipv4.conf.bat0.accept_redirects=0
+    [ "$n" = B ] || [ "$n" = C ] && sysctl_di "$n" net.ipv4.conf.bat0.send_redirects=0
+    di "$n" ip link set bat0 up
+    di "$n" ip addr replace "${ADDR[$n]}/$PREFIX" dev bat0
+  done
+
+  # Relay: semua trafik ke lab diteruskan ke gateway D.
+  for n in B C; do
+    ip -n "$n" route replace "$LAB_NET" via "${ADDR[D]}" dev bat0
+  done
+
+  # Gateway D: NAT (masquerade) ke jaringan lab, supaya server lab tidak perlu tahu rute ke 10.10.10.0/24.
+  nft -f - <<EOF
+table ip edge_mesh
+delete table ip edge_mesh
+table ip edge_mesh {
+  chain postrouting {
+    type nat hook postrouting priority srcnat; policy accept;
+    ip saddr $MESH_NET oifname "$LAB_IF" masquerade
+  }
+}
+EOF
+
+  default >/dev/null
+  echo "Edge mesh siap: A ${ADDR[A]} → B/C → D ${ADDR[D]} → $LAB_IF ($LAB_NET)"
+}
+
+down() {
+  for n in A B C; do
+    ip netns list | grep -qx "$n\( .*\)\?" && ip netns del "$n"
+  done
+  ip link show bat0 >/dev/null 2>&1 && ip link del bat0
+  nft list table ip edge_mesh >/dev/null 2>&1 && nft delete table ip edge_mesh
+  echo "Edge mesh dibongkar"
+}
+
+# Keadaan awal (dipakai saat up, dan sesudah pengukuran mesh-ukur.yml).
+default() {
+  route {{ mesh_route_default }} {{ mesh_weight_b }} {{ mesh_weight_c }}
+  shape {{ mesh_rate_b }} {{ mesh_rate_c }}
+}
+
+route() {
+  local mode=${1:?mode: single | ecmp | weighted WB WC}
+  case "$mode" in
+    single)
+      ip -n A route replace "$LAB_NET" via "${ADDR[B]}" dev bat0 ;;
+    ecmp|weighted)
+      local wb=1 wc=1
+      [ "$mode" = weighted ] && { wb=${2:?bobot B}; wc=${3:?bobot C}; }
+      ip -n A route replace "$LAB_NET" \
+        nexthop via "${ADDR[B]}" dev bat0 weight "$wb" \
+        nexthop via "${ADDR[C]}" dev bat0 weight "$wc" ;;
+    *) echo "mode tidak dikenal: $mode" >&2; exit 1 ;;
+  esac
+  ip -n A route show "$LAB_NET"
+}
+
+# Pembatas di bat0 relay: yang dibatasi hanya paket IP yang diteruskan relay ke D (arah upload drone).
+# Paket kendali batman (OGM) tidak lewat bat0, jadi mesh tidak "putus" walau jalurnya penuh.
+shape() {
+  local rb=${1:?rate B (mis. 20mbit atau off)} rc=${2:?rate C}
+  for pair in "B $rb" "C $rc"; do
+    set -- $pair
+    if [ "$2" = off ]; then
+      tc -n "$1" qdisc del dev bat0 root 2>/dev/null || true
+    else
+      tc -n "$1" qdisc replace dev bat0 root tbf rate "$2" burst 32kb latency 50ms
+    fi
+    echo "$1: $(tc -n "$1" qdisc show dev bat0 | head -1)"
+  done
+}
+
+# Nama node pemilik sebuah MAC (untuk tabel tetangga batman yang isinya MAC).
+declare -A PEMILIK=()
+kenali_mac() {
+  for n in $NODES; do
+    for ifc in $(di "$n" ls /sys/class/net | grep -e '^ke-' -e '^bat0$'); do
+      PEMILIK[$(di "$n" cat "/sys/class/net/$ifc/address")]="$n"
+    done
+  done
+}
+nama() { echo "${PEMILIK[$1]:-$1}"; }
+
+status() {
+  kenali_mac
+  for n in $NODES; do
+    printf '%s (%s, %s)\n' "$n" "${PERAN[$n]}" "${ADDR[$n]}"
+    di "$n" batctl meshif bat0 neighbors -H | while read -r ifc mac seen; do
+      printf '    tetangga langsung: %-2s lewat %-5s (terakhir terlihat %s)\n' "$(nama "$mac")" "$ifc" "$seen"
+    done
+  done
+  echo "Tabel originator A (jalur batman ke tiap node, * = yang dipakai):"
+  di A batctl meshif bat0 originators -H | tr -d '[]()' | while read -r f1 rest; do
+    local pakai=" "
+    if [ "$f1" = "*" ]; then pakai="*"; set -- $rest; else set -- "$f1" $rest; fi
+    # kolom: originator, terakhir terlihat, TQ (kualitas jalur 0–255), next hop, kartu keluar
+    printf '  %s ke %-2s lewat %-2s (%s, TQ %s/255)\n' "$pakai" "$(nama "$1")" "$(nama "$4")" "$5" "$3"
+  done
+  echo "Rute A ke lab:"
+  ip -n A route show "$LAB_NET" | sed 's/^/    /'
+  echo "Pembatas upload relay:"
+  for n in B C; do echo "    $n: $(tc -n "$n" qdisc show dev bat0 | head -1)"; done
+}
+
+# Flow contoh = flow UDP mesh-ukur: A:41001.. → D (alamat lab) port 5300. Hash ECMP memakai 5-tuple
+# (IP asal, IP tujuan, protokol, port asal, port tujuan), jadi kelimanya harus sama dengan paket sungguhan.
+# Karena itu "from" wajib: tanpa itu ip route get menghitung hash dengan IP asal 0.0.0.0.
+paths() {
+  local n=${1:-16} b=0 c=0
+  for i in $(seq 1 "$n"); do
+    local sport=$((41000 + i)) via
+    via=$(ip -n A route get "$LAB_D" from "${ADDR[A]}" ipproto udp sport "$sport" dport 5300 \
+      | grep -o 'via [0-9.]*' | cut -d' ' -f2)
+    if [ "$via" = "${ADDR[B]}" ]; then b=$((b + 1)); r=B; else c=$((c + 1)); r=C; fi
+    printf '    flow sport %s → %s\n' "$sport" "$r"
+  done
+  echo "Total $n flow: B=$b, C=$c"
+}
+
+cmd=${1:-status}
+shift || true
+case "$cmd" in
+  up|down|route|shape|default|status|paths) "$cmd" "$@" ;;
+  *) sed -n '3,19p' "$0"; exit 1 ;;
+esac

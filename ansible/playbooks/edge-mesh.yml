@@ -1,0 +1,16 @@
+---
+# Fase 6 (opsional, P9): bangun edge mesh drone → relay → gateway → lab di VM edge.
+#   1. vagrant up edge
+#   2. buka komentar baris edge di inventory/hosts.ini (grup [mesh])
+#   3. ./scripts/ctrl.sh ansible-playbook playbooks/edge-mesh.yml
+#   4. ukur: ./scripts/ctrl.sh ansible-playbook playbooks/mesh-ukur.yml
+#
+# Isi VM edge: namespace A (drone), B dan C (relay); VM-nya sendiri = gateway D (NAT ke lab, server iperf3).
+# Status: ./scripts/ctrl.sh ansible mesh -b -a "edge-mesh status"
+
+- name: Edge mesh (batman-adv + ECMP) di VM edge
+  hosts: mesh
+  become: true
+  roles:
+    - common
+    - edge_mesh

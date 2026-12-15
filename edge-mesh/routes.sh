@@ -16,6 +16,8 @@ WC="${WC:-1}"
 # Hash ECMP berdasarkan 5-tuple (L4). Default Linux (0) hanya memakai IP asal + tujuan, jadi semua
 # flow dari A ke satu server lewat jalur yang SAMA dan ECMP terlihat tidak bekerja.
 sysctl -qw net.ipv4.fib_multipath_hash_policy=1
+# Tolak ICMP redirect dari relay (lihat relay.sh): A harus tetap memakai pilihan ECMP-nya sendiri.
+sysctl -qw net.ipv4.conf.all.accept_redirects=0 net.ipv4.conf.bat0.accept_redirects=0
 
 case "$MODE" in
   single)   ip route replace "$DST" via "$B" dev bat0 ;;

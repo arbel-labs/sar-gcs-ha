@@ -1,0 +1,7 @@
+---
+# Bangun ulang mesh (down lalu up) kalau skrip atau unit berubah.
+- name: Restart edge-mesh
+  ansible.builtin.systemd:
+    name: edge-mesh
+    state: restarted
+    daemon_reload: true

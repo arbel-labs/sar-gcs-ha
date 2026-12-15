@@ -26,6 +26,9 @@ NODES = [
   #   vagrant up web4      vagrant up db4
   { name: "web4", ip: "192.168.10.24", mem: 512,  autostart: false },
   { name: "db4",  ip: "192.168.10.34", mem: 1024, autostart: false },
+  # Fase 6 (opsional): edge mesh. Satu VM berisi node A/B/C sebagai network namespace, VM-nya sendiri = gateway D.
+  #   vagrant up edge
+  { name: "edge", ip: "192.168.10.50", mem: 384,  autostart: false },
 ]
 
 Vagrant.configure("2") do |config|

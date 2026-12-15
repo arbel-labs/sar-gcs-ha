@@ -1,0 +1,30 @@
+---
+# Fase 6 (P9): edge mesh drone → relay → gateway → lab, seluruhnya di SATU VM (edge).
+#   A = drone (sumber trafik), B dan C = relay, D = gateway ke jaringan lab.
+#   A, B, C adalah network namespace (tumpukan jaringan terpisah); D = namespace utama VM itu sendiri.
+#   Kabel antar node = pasangan veth: A–B, A–C, B–D, C–D. Di atasnya batman-adv (bat0) membentuk mesh L2.
+
+mesh_net: 10.10.10.0/24
+mesh_addr:
+  A: 10.10.10.1
+  B: 10.10.10.2
+  C: 10.10.10.3
+  D: 10.10.10.4
+
+# batman-adv menambah header ±32 byte di tiap frame. Kabel (veth) diberi MTU 1560 supaya paket IP
+# 1500 byte dari bat0 tetap muat tanpa dipecah (fragmentasi).
+mesh_veth_mtu: 1560
+
+# Tujuan trafik drone: seluruh jaringan lab (VIP, web, ctrl). Diturunkan dari VIP, mis. 192.168.10.0/24.
+mesh_dst: "{{ vip_address | regex_replace('\\.[0-9]+$', '.0') }}/{{ lab_prefix }}"
+
+# Server iperf3 untuk pengukuran (ctrl).
+mesh_gcs: "{{ hostvars[groups['controller'][0]]['ansible_host'] }}"
+
+# Keadaan awal setiap kali mesh dibangun (boot / restart layanan):
+# ECMP 1:1 lewat B dan C, upload tiap relay dibatasi 20 Mbit/s (anggap kapasitas radio).
+mesh_route_default: ecmp
+mesh_weight_b: 1
+mesh_weight_c: 1
+mesh_rate_b: 20mbit
+mesh_rate_c: 20mbit

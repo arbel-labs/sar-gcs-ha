@@ -1,0 +1,57 @@
+---
+- name: Paket mesh (batctl), alat ukur (iperf3), firewall/NAT (nftables), modul batman-adv
+  ansible.builtin.apt:
+    name:
+      - batctl
+      - iperf3
+      - nftables
+      - "linux-modules-extra-{{ ansible_kernel }}"
+    state: present
+
+- name: Muat modul batman-adv setiap boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/batman-adv.conf
+    content: "batman-adv\n"
+    mode: "0644"
+
+- name: Skrip edge-mesh (bangun topologi, atur rute ECMP, batasi relay, status)
+  ansible.builtin.template:
+    src: edge-mesh.sh.j2
+    dest: /usr/local/sbin/edge-mesh
+    mode: "0755"
+  notify: Restart edge-mesh
+
+- name: Alat ukur mesh-ukur (ping + iperf3 TCP/UDP + counter relay, keluaran JSON)
+  ansible.builtin.copy:
+    src: mesh_ukur.py
+    dest: /usr/local/bin/mesh-ukur
+    mode: "0755"
+
+- name: Simulator drone (dijalankan dari namespace A untuk demo end-to-end)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../tests/drone_sim.py"
+    dest: /usr/local/bin/drone-sim
+    mode: "0755"
+
+- name: Unit systemd edge-mesh
+  ansible.builtin.template:
+    src: edge-mesh.service.j2
+    dest: /etc/systemd/system/edge-mesh.service
+    mode: "0644"
+  notify: Restart edge-mesh
+
+- name: Layanan edge-mesh aktif dan ikut boot
+  ansible.builtin.systemd:
+    name: edge-mesh
+    enabled: true
+    state: started
+    daemon_reload: true
+
+# Server iperf3 di gateway D (sisi GCS dari mesh), memakai iperf3.service bawaan paket (port 5201).
+# Sengaja di D, bukan di ctrl: kartu jaringan virtual VirtualBox ke ctrl menghabiskan CPU VM edge
+# (1 vCPU) duluan, sehingga yang terukur jadi CPU, bukan kapasitas relay B/C.
+- name: Server iperf3 di gateway D aktif dan ikut boot
+  ansible.builtin.systemd:
+    name: iperf3
+    enabled: true
+    state: started
