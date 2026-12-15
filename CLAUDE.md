@@ -140,6 +140,12 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   Teks dari server dimasukkan ke halaman dengan `textContent`, jangan `innerHTML` (drone_id bisa diisi siapa saja).
 - Dashboard yang sedang terbuka di browser ikut mengirim request ke VIP tiap detik, jadi hasil
   `lb_distribution.sh` tidak lagi tepat rata (mis. 11/11/8). Tutup tab dashboard saat mengukur distribusi.
+- Dashboard "satu layar per menu": tiap menu harus muat tanpa scroll dari HP 360×620 sampai PC 1920×940, di mode
+  Sederhana maupun Detail. Teks panjang diberi kelas `d-only` (hanya tampil di mode Detail). `refit()` di `app.js`
+  menambah `is-tight` (sembunyikan `d-only`, jarak rapat) lalu `is-scroll` (upaya terakhir) kalau isi tidak muat.
+  Elemen baru jangan sampai membuat menu jadi `is-scroll`: cek di beberapa ukuran layar (lihat
+  `docs/hasil/dashboard.md`). Setelah mengubah `app/`, deploy dengan `--tags app`; URL aset diberi
+  `?v=<filemtime>`, jadi reload biasa cukup.
 - WSL2 aktif membuat VirtualBox berjalan di atas Hyper-V (mode NEM, lebih lambat; di laptop ini boot tetap OK).
   Kalau VM gagal boot, cek ini dulu.
 - `vagrant.exe` di Windows merusak tanda kutip ganda di dalam `vagrant ssh -c`. `scripts/ctrl.sh` karena itu

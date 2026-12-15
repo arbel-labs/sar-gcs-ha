@@ -1,8 +1,11 @@
 /*
  * Dashboard GCS SAR — logika tampilan.
- *   - tiap ±1 detik: GET api/status.php lewat VIP → perbarui ringkasan, grafik, daftar server, peta, data masuk
+ *   - tiap ±1 detik: GET api/status.php lewat VIP → perbarui ringkasan, grafik, status server, peta, data masuk
  *   - bandingkan dengan kondisi sebelumnya → catat kejadian (VIP pindah, web mati, database utama berganti, ...)
  *   - tombol simulasi: 3 drone di browser ini mengirim POST api/telemetry.php tiap detik
+ *   - "satu layar per menu": refit() memeriksa apakah isi menu muat. Kalau tidak, kelas .is-tight menyembunyikan
+ *     teks detail dan merapatkan jarak; daftar kejadian/data masuk hanya menampilkan baris yang muat.
+ *   - mode Sederhana/Detail disimpan di localStorage; teks tambahan ditandai kelas d-only.
  * Teks dari server SELALU dimasukkan dengan textContent (bukan innerHTML), karena drone_id bisa diisi siapa saja.
  * innerHTML hanya dipakai untuk ikon SVG statis di bawah.
  */
@@ -20,11 +23,13 @@
     map: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M9 4 3 6.5v13.5L9 17.5l6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>',
     bell: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8a2.5 2.5 0 0 0 2.4 2zm7-6V11a7 7 0 0 0-5.5-6.8V3.5a1.5 1.5 0 0 0-3 0v.7A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg>',
     book: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 6.3C10.3 5 7.9 4.5 5 4.5c-.9 0-1.8.1-2.5.2V19c.7-.1 1.6-.2 2.5-.2 2.9 0 5.3.6 7 1.9 1.7-1.3 4.1-1.9 7-1.9.9 0 1.8.1 2.5.2V4.7c-.7-.1-1.6-.2-2.5-.2-2.9 0-5.3.5-7 1.8z"/></svg>',
+    servers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3.5" y="3.5" width="17" height="5" rx="1.6"/><rect x="3.5" y="9.5" width="17" height="5" rx="1.6"/><rect x="3.5" y="15.5" width="17" height="5" rx="1.6"/><path d="M7 6h.01M7 12h.01M7 18h.01"/></svg>',
     external: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>',
     play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.8v14.4a1 1 0 0 0 1.5.9l11.3-7.2a1 1 0 0 0 0-1.8L8.5 3.9A1 1 0 0 0 7 4.8z"/></svg>',
     stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
     chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 6-6 6 6 6"/></svg>',
+    target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg>',
     route: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5"/></svg>',
     pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
     lb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M8.5 12.5l2.4 2.4 4.6-5"/></svg>',
@@ -34,6 +39,7 @@
 
   // ------------------------------------------------------------------ util
   function $(id) { return document.getElementById(id); }
+  function each(sel, fn) { Array.prototype.forEach.call(document.querySelectorAll(sel), fn); }
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -81,46 +87,84 @@
     return e;
   }
 
-  Array.prototype.forEach.call(document.querySelectorAll('[data-icon]'), function (e) {
-    e.innerHTML = ICONS[e.getAttribute('data-icon')] || '';
+  each('[data-icon]', function (e) { e.innerHTML = ICONS[e.getAttribute('data-icon')] || ''; });
+
+  var map = null;
+  var current = 'home';
+  var unseenEvents = 0;
+  var lastData = null;
+  var lastTraffic = null;
+
+  // ------------------------------------------------------------------ mode Sederhana / Detail
+  var root = document.documentElement;
+
+  function isDetail() { return root.getAttribute('data-mode') === 'detail'; }
+
+  function syncModeButtons() {
+    var m = isDetail() ? 'detail' : 'simple';
+    each('[data-set-mode]', function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-set-mode') === m)); });
+  }
+
+  function setMode(m) {
+    root.setAttribute('data-mode', m);
+    try { localStorage.setItem('gcs.mode', m); } catch (e) { /* penyimpanan diblokir: mode berlaku sampai tab ditutup */ }
+    syncModeButtons();
+    renderChart();
+    refit();
+  }
+
+  each('[data-set-mode]', function (b) {
+    b.addEventListener('click', function () { setMode(b.getAttribute('data-set-mode')); });
   });
 
   // ------------------------------------------------------------------ navigasi
-  var VIEWS = ['home', 'map', 'events', 'guide'];
+  var VIEWS = ['home', 'map', 'events', 'guide', 'server'];
   // Nama di alamat (#peta, ...) sengaja beda dari id elemen, supaya browser tidak menggulung ke elemen itu.
-  var HASH = { home: 'ringkasan', map: 'peta', events: 'kejadian', guide: 'panduan' };
+  var HASH = { home: 'ringkasan', map: 'peta', events: 'kejadian', guide: 'panduan', server: 'server' };
+  var TITLES = { home: 'Ringkasan', map: 'Peta drone', events: 'Kejadian', guide: 'Panduan', server: 'Status server' };
+  var shell = $('shell');
+  // Layar lebar menampilkan kolom server di kanan; di layar lebih kecil kolom itu menjadi menu "Server".
+  var wide = window.matchMedia('(min-width: 1100px)');
 
   function viewFromHash() {
     var h = (location.hash || '').slice(1);
     for (var k in HASH) { if (HASH[k] === h) { return k; } }
     return 'home';
   }
-  var current = 'home';
-  var unseenEvents = 0;
 
   function show(view) {
-    if (VIEWS.indexOf(view) < 0) { view = 'home'; }
+    if (VIEWS.indexOf(view) < 0 || (view === 'server' && wide.matches)) { view = 'home'; }
     current = view;
-    Array.prototype.forEach.call(document.querySelectorAll('.view'), function (v) {
-      v.classList.toggle('is-active', v.getAttribute('data-view') === view);
+    shell.setAttribute('data-view', view);
+    each('.view', function (v) { v.classList.toggle('is-active', v.getAttribute('data-view') === view); });
+    each('.rail__btn[data-view]', function (b) {
+      var on = b.getAttribute('data-view') === view;
+      b.classList.toggle('is-active', on);
+      if (on) { b.setAttribute('aria-current', 'page'); } else { b.removeAttribute('aria-current'); }
     });
-    Array.prototype.forEach.call(document.querySelectorAll('.rail__btn[data-view]'), function (b) {
-      b.classList.toggle('is-active', b.getAttribute('data-view') === view);
-    });
+    $('view-title').textContent = TITLES[view];
     if (view === 'events') { unseenEvents = 0; updateBadge(); }
     if (view === 'map' && map) { setTimeout(function () { map.invalidateSize(); }, 30); }
-    if (view === 'home') { renderChart(); }
+    closePop();
     if (location.hash !== '#' + HASH[view]) { history.replaceState(null, '', '#' + HASH[view]); }
     window.scrollTo(0, 0);
+    renderChart();
+    refit();
   }
 
+  function onWideChange() {
+    if (wide.matches && current === 'server') { show('home'); } else { refit(); }
+  }
+  if (wide.addEventListener) { wide.addEventListener('change', onWideChange); } else if (wide.addListener) { wide.addListener(onWideChange); }
+
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-view].rail__btn, [data-goto]');
+    var t = e.target.closest('.rail__btn[data-view], [data-goto]');
     if (t) { show(t.getAttribute('data-view') || t.getAttribute('data-goto')); }
   });
   $('seam').addEventListener('click', function () {
-    $('shell').classList.toggle('is-collapsed');
-    setTimeout(function () { renderChart(); if (map) { map.invalidateSize(); } }, 50);
+    shell.classList.toggle('is-collapsed');
+    closePop();
+    refit();
   });
 
   function updateBadge() {
@@ -186,9 +230,9 @@
   }
 
   // ------------------------------------------------------------------ grafik besar
-  var lastData = null;
-  var lastTraffic = null;
   var hoverIdx = null;
+  var CHART_LEFT = 10;
+  function chartRight(W) { return W - (W < 520 ? 34 : 46); }   // ruang label sumbu Y di kanan
 
   /** Kurva halus yang tidak "melenceng" di bawah 0 (interpolasi kubik monoton, Fritsch–Carlson). */
   function smoothPath(pts) {
@@ -231,13 +275,13 @@
     var box = svg.getBoundingClientRect();
     var W = Math.round(box.width);
     var H = Math.round(box.height);
-    if (W < 50 || H < 50) { return; }
+    if (W < 50 || H < 40) { return; }
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     clear(svg);
 
     var n = tr.times.length;
-    var left = 10;
-    var right = W - 46;
+    var left = CHART_LEFT;
+    var right = chartRight(W);
     var top = 14;
     var bottom = H - 4;
     var step = n > 1 ? (right - left) / (n - 1) : 0;
@@ -256,9 +300,10 @@
     var defs = svgEl('defs');
     svg.appendChild(defs);
 
-    // label sumbu Y di kanan
-    for (var g = 1; g <= 4; g++) {
-      var v = (yMax / 4) * g;
+    // label sumbu Y di kanan (di grafik pendek cukup 2 label)
+    var gridN = H < 160 ? 2 : 4;
+    for (var g = 1; g <= gridN; g++) {
+      var v = (yMax / gridN) * g;
       var lbl = svgEl('text', { x: W - 4, y: Y(v) + 4, 'text-anchor': 'end', class: 'chart__ylabel' });
       lbl.textContent = (Math.round(v * 10) / 10).toLocaleString('id-ID');
       svg.appendChild(lbl);
@@ -268,9 +313,9 @@
     var idx = hoverIdx === null ? n - 1 : Math.min(hoverIdx, n - 1);
 
     // kolom sorotan
-    var colW = Math.max(26, Math.min(70, step * 0.8));
+    var colW = Math.max(18, Math.min(70, step * 0.8));
     svg.appendChild(svgEl('rect', {
-      x: X(idx) - colW / 2, y: top - 10, width: colW, height: bottom - top + 14, rx: 16,
+      x: X(idx) - colW / 2, y: top - 10, width: colW, height: bottom - top + 14, rx: Math.min(16, colW / 2),
       fill: 'rgba(255,255,255,0.055)', stroke: 'rgba(255,255,255,0.06)'
     }));
 
@@ -289,11 +334,13 @@
       svg.appendChild(stroke);
     });
 
-    // garis putus-putus: bagian adil (total ÷ jumlah web)
-    svg.appendChild(svgEl('path', {
-      d: smoothPath(fair.map(function (v, i) { return { x: X(i), y: Y(v) }; })),
-      fill: 'none', stroke: 'rgba(255,255,255,0.45)', 'stroke-width': 1.5, 'stroke-dasharray': '5 6'
-    }));
+    // garis putus-putus "bagian adil" (total ÷ jumlah web): hanya di mode Detail
+    if (isDetail()) {
+      svg.appendChild(svgEl('path', {
+        d: smoothPath(fair.map(function (val, i) { return { x: X(i), y: Y(val) }; })),
+        fill: 'none', stroke: 'rgba(255,255,255,0.45)', 'stroke-width': 1.5, 'stroke-dasharray': '5 6'
+      }));
+    }
 
     tr.names.forEach(function (nm) {
       svg.appendChild(svgEl('circle', { cx: X(idx), cy: Y(tr.series[nm][idx]), r: 5, fill: '#3a3c43', stroke: '#fff', 'stroke-width': 2 }));
@@ -302,9 +349,10 @@
     // label waktu di bawah
     var xl = $('chart-x');
     clear(xl);
-    var every = W < 640 ? 4 : 2;
+    var every = W < 420 ? 6 : W < 720 ? 4 : 2;
     tr.times.forEach(function (t, i) {
       if ((n - 1 - i) % every !== 0 && i !== idx) { return; }
+      if (i !== idx && Math.abs(i - idx) < every / 2) { return; }   // jangan tumpang tindih dengan label sorotan
       var d = new Date(t * 1000);
       var s = el('span', i === idx ? 'is-on' : '');
       s.style.left = ((X(i) / W) * 100) + '%';
@@ -335,9 +383,9 @@
     tot.appendChild(el('b', '', totals[idx]));
     tip.appendChild(tot);
     tip.hidden = false;
-    var tipX = X(idx) + colW / 2 + 14;
-    var tipW = tip.offsetWidth || 180;
-    if (tipX + tipW > W - 50) { tipX = X(idx) - colW / 2 - 14 - tipW; }
+    var tipX = X(idx) + colW / 2 + 12;
+    var tipW = tip.offsetWidth || 160;
+    if (tipX + tipW > W - 36) { tipX = X(idx) - colW / 2 - 12 - tipW; }
     tip.style.left = Math.max(0, tipX) + 'px';
 
     var empty = totals.every(function (s) { return s === 0; });
@@ -347,17 +395,18 @@
 
   (function bindChartHover() {
     var svg = $('chart-svg');
-    svg.addEventListener('mousemove', function (e) {
+    function pick(e) {
       if (!lastTraffic || lastTraffic.times.length < 2) { return; }
       var r = svg.getBoundingClientRect();
       var n = lastTraffic.times.length;
-      var left = 10;
-      var right = r.width - 46;
-      var i = Math.round(((e.clientX - r.left) - left) / ((right - left) / (n - 1)));
+      var right = chartRight(r.width);
+      var i = Math.round(((e.clientX - r.left) - CHART_LEFT) / ((right - CHART_LEFT) / (n - 1)));
       i = Math.max(0, Math.min(n - 1, i));
       if (i !== hoverIdx) { hoverIdx = i; renderChart(); }
-    });
-    svg.addEventListener('mouseleave', function () { hoverIdx = null; renderChart(); });
+    }
+    svg.addEventListener('pointermove', pick);
+    svg.addEventListener('pointerdown', pick);
+    svg.addEventListener('pointerleave', function () { hoverIdx = null; renderChart(); });
     if (window.ResizeObserver) { new ResizeObserver(function () { renderChart(); }).observe(svg); }
   }());
 
@@ -374,8 +423,7 @@
       li.appendChild(document.createTextNode(nm));
       ul.appendChild(li);
     });
-    var fairLi = el('li', '', '- - bagian adil');
-    ul.appendChild(fairLi);
+    ul.appendChild(el('li', 'd-only', '- - bagian adil'));
   }
 
   // ------------------------------------------------------------------ kartu kecil
@@ -408,7 +456,7 @@
 
   function renderMinis(data, tr) {
     $('kpi-total').textContent = data.telemetry.ok ? fmt(data.telemetry.total) : '—';
-    $('kpi-rate').textContent = tr.ok ? '↗ +' + fmt(tr.perMinute) + ' / menit' : '';
+    $('kpi-rate').textContent = tr.ok ? '↗ +' + fmt(tr.perMinute) + '/menit' : '';
     sparkline($('spark-total'), tr.ok ? tr.times.map(function (_, i) {
       var s = 0;
       tr.names.forEach(function (nm) { s += tr.series[nm][i]; });
@@ -445,27 +493,30 @@
     var max = 0;
     names.forEach(function (nm) { max = Math.max(max, totals[nm] || 0); });
     if (max === 0) {
-      box.appendChild(el('span', 'bars__empty', splitMode === 'web' ? 'Belum ada laporan 2 menit terakhir.' : 'Belum ada tulisan 2 menit terakhir.'));
+      box.appendChild(el('span', 'bars__empty', splitMode === 'web' ? 'Belum ada laporan.' : 'Belum ada tulisan.'));
       return;
     }
     names.forEach(function (nm) {
       var val = totals[nm] || 0;
       var b = el('div', 'bar' + (nm === on ? ' is-on' : ''));
       b.title = nm + ': ' + val + (splitMode === 'web' ? ' laporan diterima' : ' laporan ditulis') + ' (2 menit)';
-      b.appendChild(el('span', 'bar__value', val));
-      var col = el('span', 'bar__col');
-      col.style.height = Math.max(6, (val / max) * 62) + 'px';
-      b.appendChild(col);
       b.appendChild(el('span', 'bar__label', nm));
+      var track = el('span', 'bar__track');
+      var col = el('i', 'bar__col');
+      col.style.width = Math.max(4, (val / max) * 100).toFixed(1) + '%';
+      track.appendChild(col);
+      b.appendChild(track);
+      b.appendChild(el('span', 'bar__value', val));
       box.appendChild(b);
     });
   }
 
-  Array.prototype.forEach.call(document.querySelectorAll('[data-split]'), function (b) {
+  each('[data-split]', function (b) {
     b.addEventListener('click', function () {
       splitMode = b.getAttribute('data-split');
-      Array.prototype.forEach.call(document.querySelectorAll('[data-split]'), function (x) {
+      each('[data-split]', function (x) {
         x.classList.toggle('is-on', x === b);
+        x.setAttribute('aria-pressed', String(x === b));
       });
       if (lastData && lastTraffic) { renderBars(lastData, lastTraffic); }
     });
@@ -485,147 +536,187 @@
     return list;
   }
 
+  function setHero(cls, title, line1, line2) {
+    $('hero').className = 'hero hero--' + cls;
+    $('hero-title').textContent = title;
+    $('hero-line1').textContent = line1;
+    $('hero-line2').textContent = line2;
+  }
+
   function renderHero(data) {
-    var hero = $('hero');
     var webUp = data.webs.filter(function (w) { return w.state === 'UP'; }).length;
     var active = data.telemetry.drones.filter(function (d) { return d.age_s < ACTIVE_S; }).length;
     var problems = problemsOf(data);
-    var cls;
-    var l1;
-    var l2;
     if (!data.db.ok || !data.db.primary || webUp === 0) {
-      cls = 'bad';
-      l1 = 'Layanan terganggu: ' + (webUp === 0 ? 'tidak ada server aplikasi yang sehat.' : !data.db.ok ? 'database tidak bisa dibaca.' : 'tidak ada database utama.');
-      l2 = 'Laporan drone mungkin gagal tersimpan sampai komponen pulih.';
+      setHero('bad', 'Layanan terganggu',
+        webUp === 0 ? 'Tidak ada server aplikasi yang sehat.' : !data.db.ok ? 'Status database tidak bisa dibaca.' : 'Tidak ada database utama.',
+        'Laporan drone bisa gagal tersimpan sampai komponen pulih.');
     } else if (problems.length) {
-      cls = 'warn';
-      l1 = 'Layanan tetap berjalan. Bermasalah: ' + problems.join(', ') + '.';
-      l2 = 'Sistem sudah mengalihkan beban ke server yang sehat secara otomatis.';
+      setHero('warn', 'Ada gangguan, layanan tetap jalan', 'Bermasalah: ' + problems.join(', ') + '.',
+        'Beban sudah dialihkan otomatis ke server yang sehat.');
     } else {
-      cls = 'ok';
-      l1 = 'Semua layanan normal. ' + (active ? active + ' drone aktif mengirim laporan.' : 'Belum ada drone yang terbang.');
-      l2 = 'Data tersimpan aman di database utama ' + data.db.primary + ' dan disalin ke ' +
-        (data.db.members.length - 1) + ' cadangan.';
+      var holder = holderOf(data);
+      setHero('ok', 'Semua layanan normal',
+        active ? active + ' drone sedang melapor.' : 'Belum ada drone yang terbang.',
+        (holder ? 'VIP di ' + holder + ' · ' : '') + webUp + '/' + data.webs.length + ' server aplikasi sehat · database utama ' +
+        data.db.primary + ' + ' + (data.db.members.length - 1) + ' salinan.');
     }
-    hero.className = 'hero hero--' + cls;
-    $('hero-line1').textContent = l1;
-    $('hero-line2').textContent = l2;
   }
 
-  // ------------------------------------------------------------------ kolom kanan: daftar server
-  var openSrv = {};
+  // ------------------------------------------------------------------ kolom server: kelompok + chip per node
+  var popInfo = {};   // key node → isi popover-nya (diperbarui tiap polling)
 
-  function srvItems(data, tr) {
-    var items = [];
+  function groupsOf(data, tr) {
     var holder = holderOf(data);
-    items.push({ group: 'Penjaga pintu', note: holder ? 'VIP di ' + holder : 'tanpa VIP' });
-    data.lbs.forEach(function (lb) {
-      var it = { id: 'lb:' + lb.name, icon: 'lb', avatar: 'lb', name: lb.name, path: lb.vip };
-      if (!lb.haproxy) { it.role = ''; it.sub = 'HAProxy tidak menjawab'; it.state = ['bad', 'Mati']; }
-      else if (lb.vip) { it.role = 'Pegang VIP'; it.sub = 'Membagi permintaan'; it.state = ['ok', 'Bertugas']; }
-      else { it.role = 'Cadangan'; it.sub = 'Tidak memegang VIP'; it.state = ['idle', 'Siaga']; }
-      it.more = 'IP ' + lb.ip + '. HAProxy + Keepalived. Yang memegang VIP menerima semua permintaan; ' +
-        'yang lain siaga dan mengambil alih dalam ±1 detik kalau rekannya mati. Dashboard hanya bisa melihat ' +
-        'HAProxy-nya; status Keepalived terlihat dari siapa yang memegang VIP.';
-      items.push(it);
+    var groups = [];
+
+    var lbDown = data.lbs.filter(function (lb) { return !lb.haproxy; }).length;
+    groups.push({
+      key: 'lb', name: 'Penjaga pintu', icon: 'lb',
+      sub: holder ? 'VIP di ' + holder : 'VIP tidak terlihat', extra: 'HAProxy + Keepalived',
+      state: lbDown === 0 ? ['ok', 'Normal'] : lbDown < data.lbs.length ? ['warn', 'Gangguan'] : ['bad', 'Mati'],
+      nodes: data.lbs.map(function (lb) {
+        var st = !lb.haproxy ? 'bad' : lb.vip ? 'ok' : 'idle';
+        return {
+          key: 'lb:' + lb.name, name: lb.name, st: st, tag: lb.vip ? 'VIP' : '', path: lb.vip,
+          pop: {
+            title: lb.name + ' · ' + (st === 'bad' ? 'mati' : lb.vip ? 'bertugas' : 'siaga'),
+            meta: 'IP ' + lb.ip + ' · HAProxy + Keepalived',
+            lines: [
+              st === 'bad' ? 'HAProxy-nya tidak menjawab. Kalau ia memegang VIP, Keepalived memindahkan VIP ke rekannya.'
+                : lb.vip ? 'Memegang VIP ' + (data.vip || '') + ' dan membagi permintaan ke server aplikasi secara bergiliran.'
+                  : 'Tidak memegang VIP. Selama Keepalived-nya hidup, ia mengambil alih dalam ±1 detik kalau ' + (holder || 'rekannya') + ' mati.'
+            ]
+          }
+        };
+      })
     });
 
     var webUp = data.webs.filter(function (w) { return w.state === 'UP'; }).length;
-    items.push({ group: 'Server aplikasi', note: webUp + '/' + data.webs.length + ' sehat' });
-    data.webs.forEach(function (w) {
-      var it = { id: 'web:' + w.name, icon: 'web', avatar: 'web', name: w.name, path: w.name === data.served_by };
-      it.role = tr.ok ? (tr.webTotals[w.name] || 0) + ' laporan' : '';
-      if (w.state === 'UP') { it.sub = 'Menerima permintaan'; it.state = ['ok', 'Sehat']; }
-      else if (w.state === 'DOWN') { it.sub = 'Tidak diberi permintaan'; it.state = ['bad', 'Mati']; }
-      else if (w.state === 'MAINT' || w.state === 'DRAIN') { it.sub = 'Sedang perawatan'; it.state = ['warn', 'Perawatan']; }
-      else { it.sub = 'Status tidak diketahui'; it.state = ['idle', '?']; }
-      it.more = 'IP ' + w.ip + '. Apache + PHP + MySQL Router. "' + it.role + '" = laporan drone yang diterima ' +
-        'dalam 2 menit terakhir. HAProxy memeriksanya tiap 2 detik.';
-      items.push(it);
+    groups.push({
+      key: 'web', name: 'Server aplikasi', icon: 'web',
+      sub: webUp + '/' + data.webs.length + ' sehat', extra: 'Apache + PHP',
+      state: webUp === data.webs.length ? ['ok', 'Normal'] : webUp > 0 ? ['warn', 'Gangguan'] : ['bad', 'Mati'],
+      nodes: data.webs.map(function (w) {
+        var st = w.state === 'UP' ? 'ok' : w.state === 'DOWN' ? 'bad' : (w.state === 'MAINT' || w.state === 'DRAIN') ? 'warn' : 'idle';
+        var n = tr.ok ? (tr.webTotals[w.name] || 0) : null;
+        return {
+          key: 'web:' + w.name, name: w.name, st: st, tag: '', path: w.name === data.served_by,
+          pop: {
+            title: w.name + ' · ' + { ok: 'sehat', bad: 'mati', warn: 'perawatan', idle: 'belum terbaca' }[st],
+            meta: 'IP ' + w.ip + ' · Apache + PHP + MySQL Router',
+            lines: [
+              st === 'ok' ? 'Menerima permintaan dari penjaga pintu.'
+                : st === 'bad' ? 'Tidak menjawab cek kesehatan tiap 2 detik, jadi tidak diberi permintaan.'
+                  : st === 'warn' ? 'Sedang perawatan: tidak diberi permintaan baru.' : 'Status dari HAProxy belum terbaca.',
+              n === null ? '' : n + ' laporan drone diterima dalam 2 menit terakhir.'
+            ]
+          }
+        };
+      })
     });
 
     var q = data.db.quorum;
-    items.push({ group: 'Database', note: q ? q.online + '/' + q.total + ' hidup · tahan ' + Math.max(0, q.online - q.need) + ' mati lagi' : 'status tidak terbaca' });
-    data.db.members.forEach(function (m) {
-      var it = { id: 'db:' + m.name, icon: 'db', avatar: 'db', name: m.name, path: m.name === data.db.reader };
-      if (m.state === 'ONLINE' && m.role === 'PRIMARY') { it.role = 'Utama'; it.sub = 'Menerima tulisan'; it.state = ['ok', 'Sehat']; }
-      else if (m.state === 'ONLINE') { it.role = 'Cadangan'; it.sub = 'Menyalin data, melayani baca'; it.state = ['ok', 'Sehat']; }
-      else if (m.state === 'RECOVERING') { it.role = 'Cadangan'; it.sub = 'Menyusul data yang tertinggal'; it.state = ['warn', 'Pulih']; }
-      else if (m.state === 'MISSING') { it.role = ''; it.sub = 'Keluar dari grup'; it.state = ['bad', 'Mati']; }
-      else { it.role = ''; it.sub = String(m.state).toLowerCase(); it.state = ['bad', 'Putus']; }
-      it.more = 'IP ' + m.ip + '. MySQL 8.4 (Group Replication). ' +
-        (q ? 'Cluster butuh minimal ' + q.need + ' dari ' + q.total + ' node hidup supaya tetap bisa menulis.' : '');
-      items.push(it);
+    var dbState = !data.db.ok ? ['bad', 'Error']
+      : !data.db.primary ? ['bad', 'Tanpa utama']
+        : data.db.members.some(function (m) { return m.state === 'RECOVERING'; }) ? ['warn', 'Pulih']
+          : q && q.online < q.total ? ['warn', 'Gangguan'] : ['ok', 'Normal'];
+    groups.push({
+      key: 'db', name: 'Database', icon: 'db',
+      sub: q ? q.online + '/' + q.total + ' hidup' + (data.db.primary ? ' · utama ' + data.db.primary : '') : 'status tidak terbaca',
+      extra: q ? 'tahan ' + Math.max(0, q.online - q.need) + ' mati lagi' : '',
+      state: dbState,
+      nodes: data.db.ok ? data.db.members.map(function (m) {
+        var primary = m.state === 'ONLINE' && m.role === 'PRIMARY';
+        var st = m.state === 'ONLINE' ? 'ok' : m.state === 'RECOVERING' ? 'warn' : 'bad';
+        var word = primary ? 'utama' : m.state === 'ONLINE' ? 'cadangan' : m.state === 'RECOVERING' ? 'sedang pulih'
+          : m.state === 'MISSING' ? 'mati / keluar grup' : String(m.state).toLowerCase();
+        return {
+          key: 'db:' + m.name, name: m.name, st: st, tag: primary ? 'Utama' : '', path: m.name === data.db.reader,
+          pop: {
+            title: m.name + ' · ' + word,
+            meta: 'IP ' + m.ip + ' · MySQL 8.4 (Group Replication)',
+            lines: [
+              primary ? 'Semua laporan ditulis di sini, lalu disalin ke cadangan.'
+                : m.state === 'ONLINE' ? 'Menyalin setiap tulisan dan melayani baca. Siap dipilih jadi utama.'
+                  : m.state === 'RECOVERING' ? 'Hidup lagi dan sedang menyusul data yang tertinggal.'
+                    : 'Tidak ada di grup. Cluster tetap jalan selama mayoritas node hidup.',
+              q ? 'Cluster butuh minimal ' + q.need + ' dari ' + q.total + ' node hidup supaya bisa menulis.' : ''
+            ]
+          }
+        };
+      }) : [{
+        key: 'db:err', name: 'database', st: 'bad', tag: '', path: false,
+        pop: { title: 'Database · error', meta: '', lines: ['Status tidak bisa dibaca.', String(data.db.error || '')] }
+      }]
     });
-    if (!data.db.ok) {
-      items.push({ id: 'db:err', icon: 'db', avatar: 'down', name: 'database', role: '', sub: 'Status tidak bisa dibaca', state: ['bad', 'Error'], more: String(data.db.error || '') });
-    }
-    return items;
+    return groups;
   }
 
   function renderServers(data, tr) {
     var box = $('servers');
+    popInfo = {};
+    groupsOf(data, tr).forEach(function (g) {
+      var card = box.querySelector('[data-group="' + g.key + '"]');
+      if (!card) {
+        card = el('section', 'grp');
+        card.setAttribute('data-group', g.key);
+        card.setAttribute('aria-label', g.name);
+        var head = el('div', 'grp__head');
+        var av = el('span', 'avatar avatar--' + g.icon);
+        av.appendChild(iconEl(g.icon));
+        head.appendChild(av);
+        head.appendChild(el('strong', 'grp__name', g.name));
+        var sub = el('span', 'grp__sub');
+        sub.appendChild(el('span'));
+        sub.appendChild(el('span', 'd-only'));
+        head.appendChild(sub);
+        head.appendChild(el('span', 'pill'));
+        card.appendChild(head);
+        card.appendChild(el('div', 'nodes'));
+        box.appendChild(card);
+      }
+      var h = card.firstChild;
+      h.children[2].children[0].textContent = g.sub;
+      h.children[2].children[1].textContent = g.extra ? ' · ' + g.extra : '';
+      h.children[3].className = 'pill pill--' + g.state[0];
+      h.children[3].textContent = g.state[1];
+      renderNodes(card.children[1], g.nodes);
+    });
+    refreshPop();
+  }
+
+  function renderNodes(box, nodes) {
     var existing = {};
-    Array.prototype.forEach.call(box.children, function (c) { existing[c.getAttribute('data-key')] = c; });
-    srvItems(data, tr).forEach(function (it, idx) {
-      var key = it.group ? 'group:' + it.group : it.id;
-      var n = existing[key];
-      if (!n) {
-        if (it.group) {
-          n = el('div', 'servers__group');
-          n.appendChild(el('span'));
-          n.appendChild(el('small'));
-        } else {
-          n = el('div', 'srv');
-          n.setAttribute('role', 'button');
-          n.setAttribute('tabindex', '0');
-          var av = el('span', 'avatar');
-          av.appendChild(iconEl(it.icon));
-          var name = el('span', 'srv__name');
-          name.appendChild(el('span'));
-          n.appendChild(av);
-          n.appendChild(name);
-          n.appendChild(el('span', 'srv__role'));
-          n.appendChild(el('span', 'srv__sub'));
-          n.appendChild(el('span', 'srv__state pill'));
-          n.appendChild(el('span', 'srv__more'));
-        }
-        n.setAttribute('data-key', key);
+    Array.prototype.forEach.call(box.children, function (c) { existing[c.getAttribute('data-pop-key')] = c; });
+    nodes.forEach(function (n, idx) {
+      var b = existing[n.key];
+      if (!b) {
+        b = el('button', 'node');
+        b.type = 'button';
+        b.setAttribute('data-pop-key', n.key);
+        b.appendChild(el('span', 'node__dot'));
+        b.appendChild(el('span', 'node__name'));
+        b.appendChild(el('span', 'node__tag'));
       }
-      delete existing[key];
-      if (it.group) {
-        n.children[0].textContent = it.group;
-        n.children[1].textContent = it.note;
-      } else {
-        var down = it.state[0] === 'bad';
-        n.className = 'srv' + (it.path ? ' is-path' : '') + (down ? ' is-down' : '') + (openSrv[key] ? ' is-open' : '');
-        n.children[0].className = 'avatar avatar--' + (down ? 'down' : it.avatar);
-        var nm = n.children[1];
-        nm.children[0].textContent = it.name;
-        var live = nm.querySelector('.dot-live');
-        if (it.path && !live) { nm.appendChild(el('i', 'dot-live')); }
-        if (!it.path && live) { nm.removeChild(live); }
-        n.children[2].textContent = it.role || '';
-        n.children[3].textContent = it.sub;
-        n.children[4].className = 'srv__state pill pill--' + it.state[0];
-        n.children[4].textContent = it.state[1];
-        n.children[5].textContent = it.more || '';
-        n.title = it.path ? 'Ikut melayani permintaan barusan' : '';
-      }
-      if (box.children[idx] !== n) { box.insertBefore(n, box.children[idx] || null); }
+      delete existing[n.key];
+      b.className = 'node node--' + n.st + (n.path ? ' is-path' : '');
+      b.children[1].textContent = n.name;
+      b.children[2].textContent = n.tag;
+      b.children[2].hidden = !n.tag;
+      b.title = n.path ? 'Ikut melayani permintaan barusan' : '';
+      b.setAttribute('aria-label', n.pop.title);
+      popInfo[n.key] = n.pop;
+      if (box.children[idx] !== b) { box.insertBefore(b, box.children[idx] || null); }
     });
     Object.keys(existing).forEach(function (k) { box.removeChild(existing[k]); });
   }
 
   $('servers').addEventListener('click', function (e) {
-    var s = e.target.closest('.srv');
-    if (!s) { return; }
-    var key = s.getAttribute('data-key');
-    openSrv[key] = !openSrv[key];
-    s.classList.toggle('is-open', !!openSrv[key]);
-  });
-  $('servers').addEventListener('keydown', function (e) {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('srv')) { e.preventDefault(); e.target.click(); }
+    var b = e.target.closest('.node');
+    if (!b) { return; }
+    var key = b.getAttribute('data-pop-key');
+    togglePop(b, key, function () { return popInfo[key]; });
   });
 
   function renderSpot(data, rtt) {
@@ -634,14 +725,21 @@
     if (holder) { parts.push(holder); }
     parts.push(data.served_by);
     if (data.db.reader) { parts.push(data.db.reader); }
-    $('spot-path').textContent = parts.join(' → ');
+    var box = $('spot-path');
+    if (box.getAttribute('data-key') !== parts.join('>')) {
+      box.setAttribute('data-key', parts.join('>'));
+      clear(box);
+      parts.forEach(function (p, i) {
+        if (i) { box.appendChild(el('i', '', '→')); }
+        box.appendChild(el('b', '', p));
+      });
+    }
     $('spot-tag').textContent = holder ? 'via VIP' : 'langsung';
     $('spot-tag').title = holder ? 'Lewat alamat tunggal ' + (data.vip || '') : 'Halaman dibuka langsung ke web server, tidak lewat VIP';
     $('spot-rtt').textContent = rtt + ' ms';
   }
 
   // ------------------------------------------------------------------ peta
-  var map = null;
   var markers = {};
   var trails = {};
   var fittedOnce = false;
@@ -656,6 +754,8 @@
     L.marker([BASE.lat, BASE.lon], {
       icon: L.divIcon({ className: 'drone-icon', html: el('span', 'base-pin', '⛺'), iconSize: null, iconAnchor: [11, 11] })
     }).addTo(map).bindTooltip('Posko (titik awal drone)');
+    // ukuran peta ikut berubah saat jendela/HP diputar: beri tahu Leaflet
+    if (window.ResizeObserver) { new ResizeObserver(function () { map.invalidateSize(); }).observe($('map')); }
   } else {
     $('map').appendChild(el('p', 'empty', 'Peta tidak bisa dimuat.'));
   }
@@ -666,7 +766,7 @@
     if (!map || !tele) { return; }
     var pts = [[BASE.lat, BASE.lon]];
     tele.drones.forEach(function (d) { if (matches(d.drone_id)) { pts.push([d.lat, d.lon]); } });
-    if (pts.length > 1) { map.fitBounds(pts, { padding: [50, 50], maxZoom: 17 }); }
+    if (pts.length > 1) { map.fitBounds(pts, { padding: [40, 40], maxZoom: 17 }); }
   }
 
   function updateMap(tele) {
@@ -712,57 +812,52 @@
     }
   }
 
+  function meterBlock(label, value, pct, low) {
+    var box = el('div');
+    box.appendChild(document.createTextNode(label + ' '));
+    box.appendChild(el('b', '', value));
+    var meter = el('div', 'meter' + (low ? ' is-low' : ''));
+    var fill = el('i');
+    fill.style.width = pct + '%';
+    meter.appendChild(fill);
+    box.appendChild(meter);
+    return box;
+  }
+
   function updateDrones(tele) {
     var list = $('drone-list');
     clear(list);
+    var active = tele.ok ? tele.drones.filter(function (d) { return d.age_s < ACTIVE_S; }).length : 0;
+    $('drone-count').textContent = !tele.ok || tele.drones.length === 0 ? '' : active ? active + ' aktif' : tele.drones.length + ' drone';
     if (!tele.ok) {
       list.appendChild(el('li', 'empty', 'Data drone tidak bisa dibaca dari database.'));
       return;
     }
     var shown = tele.drones.filter(function (d) { return matches(d.drone_id); });
     if (shown.length === 0) {
-      list.appendChild(el('li', 'empty', tele.drones.length ? 'Tidak ada drone yang cocok dengan pencarian.' : 'Belum ada drone. Tekan "Luncurkan drone simulasi".'));
+      list.appendChild(el('li', 'empty', tele.drones.length ? 'Tidak ada drone yang cocok dengan pencarian.' : 'Belum ada drone. Tekan tombol luncurkan.'));
       return;
     }
+    // Yang tampil hanya satu baris kartu (sisanya tetap terlihat di peta); urutan = laporan terbaru dulu.
     shown.forEach(function (d) {
       var stale = d.age_s >= ACTIVE_S;
       var li = el('li', 'drone' + (stale ? ' is-stale' : ''));
+      li.title = d.drone_id + ' · baterai ' + (d.battery === null ? '—' : d.battery + '%') + ' · sinyal ' +
+        (d.rssi === null ? '—' : d.rssi + ' dBm') + ' · diterima ' + (d.served_by || '—') + ', disimpan ' + (d.db_node || '—');
       var top = el('div', 'drone__top');
       var sw = el('span', 'drone__swatch');
       sw.style.background = colorOf(d.drone_id);
       top.appendChild(sw);
       top.appendChild(el('span', 'drone__name', d.drone_id));
-      top.appendChild(el('span', 'pill ' + (stale ? 'pill--idle' : 'pill--ok'), stale ? ago(d.age_s) + ' lalu' : 'Aktif'));
+      top.appendChild(el('span', 'drone__bat', d.battery === null ? '' : d.battery + '%'));
+      top.appendChild(el('span', 'pill drone__state ' + (stale ? 'pill--idle' : 'pill--ok'), stale ? ago(d.age_s) + ' lalu' : 'Aktif'));
       li.appendChild(top);
-
-      var meta = el('div', 'drone__meta');
-      var bat = el('div');
-      bat.appendChild(document.createTextNode('Baterai '));
-      bat.appendChild(el('b', '', d.battery === null ? '—' : d.battery + '%'));
-      var meter = el('div', 'meter' + (d.battery !== null && d.battery < 20 ? ' is-low' : ''));
-      var fill = el('i');
-      fill.style.width = (d.battery || 0) + '%';
-      meter.appendChild(fill);
-      bat.appendChild(meter);
-      var sig = el('div');
-      sig.appendChild(document.createTextNode('Sinyal '));
-      sig.appendChild(el('b', '', d.rssi === null ? '—' : d.rssi + ' dBm'));
-      var sm = el('div', 'meter');
-      var sf = el('i');
-      sf.style.width = (d.rssi === null ? 0 : Math.max(0, Math.min(100, (d.rssi + 100) * 2))) + '%';
-      sm.appendChild(sf);
-      sig.appendChild(sm);
-      meta.appendChild(bat);
-      meta.appendChild(sig);
-      var w = el('div');
-      w.appendChild(document.createTextNode('Diterima '));
-      w.appendChild(el('b', '', d.served_by || '—'));
-      var s = el('div');
-      s.appendChild(document.createTextNode('Disimpan '));
-      s.appendChild(el('b', '', d.db_node || '—'));
-      meta.appendChild(w);
-      meta.appendChild(s);
-      li.appendChild(meta);
+      var meters = el('div', 'drone__meters');
+      meters.appendChild(meterBlock('Baterai', d.battery === null ? '—' : d.battery + '%', d.battery || 0, d.battery !== null && d.battery < 20));
+      meters.appendChild(meterBlock('Sinyal', d.rssi === null ? '—' : d.rssi + ' dBm',
+        d.rssi === null ? 0 : Math.max(0, Math.min(100, (d.rssi + 100) * 2)), false));
+      li.appendChild(meters);
+      li.appendChild(el('div', 'drone__route d-only', 'Diterima ' + (d.served_by || '—') + ' · disimpan ' + (d.db_node || '—')));
       list.appendChild(li);
     });
   }
@@ -797,7 +892,9 @@
     tele.recent.forEach(function (r) {
       var row = el('tr', lastRecentId > 0 && r.id > lastRecentId ? 'is-new' : '');
       row.appendChild(el('td', '', r.time));
-      row.appendChild(el('td', '', r.drone_id));
+      var name = el('td', '', r.drone_id);
+      name.title = r.drone_id;
+      row.appendChild(name);
       var w = el('td');
       w.appendChild(el('span', 'pill pill--web', r.served_by || '—'));
       var d = el('td');
@@ -811,18 +908,23 @@
   }
 
   // ------------------------------------------------------------------ linimasa kejadian
-  function addEvent(kind, text) {
+  /** kind: ok | warn | bad | info. title selalu tampil; detail hanya di mode Detail. */
+  function addEvent(kind, title, detail) {
     var list = $('events');
     var li = el('li', 'event event--' + kind + ' is-new');
     li.appendChild(el('time', '', hhmmss(new Date())));
     li.appendChild(el('span', 'event__dot'));
-    li.appendChild(el('span', '', text));
+    var txt = el('span', 'event__text');
+    txt.appendChild(el('span', 'event__title', title));
+    if (detail) { txt.appendChild(el('span', 'event__detail d-only', detail)); }
+    li.appendChild(txt);
     list.insertBefore(li, list.firstChild);
-    while (list.children.length > 80) { list.removeChild(list.lastChild); }
+    while (list.children.length > 60) { list.removeChild(list.lastChild); }
     if (current !== 'events' && kind !== 'info') {
       unseenEvents++;
       updateBadge();
     }
+    refit();
   }
 
   var knownDrones = {};
@@ -830,7 +932,7 @@
   function diffEvents(prev, cur) {
     if (!prev) {
       var h = holderOf(cur);
-      addEvent('info', 'Dashboard terhubung. ' + (h ? h + ' memegang VIP' : 'Dibuka tanpa lewat VIP') +
+      addEvent('info', 'Dashboard terhubung', (h ? h + ' memegang VIP' : 'Dibuka tanpa lewat VIP') +
         (cur.db.primary ? ', database utama ' + cur.db.primary + '.' : '.'));
       cur.telemetry.drones.forEach(function (d) { knownDrones[d.drone_id] = true; });
       return;
@@ -840,61 +942,123 @@
     var ch = holderOf(cur);
     if (ph && ch && ph !== ch) {
       var first = cur.lbs.length ? cur.lbs[0].name : null;
-      if (ch === first) { addEvent('ok', 'VIP kembali ke ' + ch + '. ' + ph + ' kembali siaga.'); }
-      else { addEvent('warn', 'VIP pindah dari ' + ph + ' ke ' + ch + ': penjaga cadangan mengambil alih.'); }
+      if (ch === first) { addEvent('ok', 'VIP kembali ke ' + ch, ph + ' kembali siaga.'); }
+      else { addEvent('warn', 'VIP pindah ke ' + ch, 'Penjaga cadangan mengambil alih dari ' + ph + '.'); }
     }
 
     var plb = byName(prev.lbs);
     cur.lbs.forEach(function (lb) {
       var p = plb[lb.name];
-      if (p && p.haproxy && !lb.haproxy) { addEvent('bad', 'HAProxy di ' + lb.name + ' tidak menjawab.'); }
-      if (p && !p.haproxy && lb.haproxy) { addEvent('ok', 'HAProxy di ' + lb.name + ' menjawab lagi.'); }
+      if (p && p.haproxy && !lb.haproxy) { addEvent('bad', 'HAProxy ' + lb.name + ' tidak menjawab', 'Kalau ia memegang VIP, Keepalived memindahkannya ke rekannya.'); }
+      if (p && !p.haproxy && lb.haproxy) { addEvent('ok', 'HAProxy ' + lb.name + ' menjawab lagi'); }
     });
 
     var pw = byName(prev.webs);
     cur.webs.forEach(function (w) {
       var p = pw[w.name];
-      if (!p) { addEvent('info', w.name + ' bergabung ke daftar server aplikasi.'); return; }
+      if (!p) { addEvent('info', w.name + ' bergabung', 'Masuk daftar server aplikasi.'); return; }
       if (p.state === w.state || w.state === 'UNKNOWN' || p.state === 'UNKNOWN') { return; }
-      if (w.state === 'UP') { addEvent('ok', w.name + ' sehat lagi dan kembali menerima permintaan.'); }
-      else if (w.state === 'DOWN') { addEvent('bad', w.name + ' mati. Permintaan dialihkan ke server aplikasi lain.'); }
-      else { addEvent('warn', w.name + ' sedang perawatan.'); }
+      if (w.state === 'UP') { addEvent('ok', w.name + ' sehat lagi', 'Kembali menerima permintaan.'); }
+      else if (w.state === 'DOWN') { addEvent('bad', w.name + ' mati', 'Permintaan dialihkan ke server aplikasi lain.'); }
+      else { addEvent('warn', w.name + ' sedang perawatan'); }
     });
 
-    if (prev.db.ok && !cur.db.ok) { addEvent('bad', 'Status database tidak bisa dibaca.'); }
-    if (!prev.db.ok && cur.db.ok) { addEvent('ok', 'Status database bisa dibaca lagi.'); }
+    if (prev.db.ok && !cur.db.ok) { addEvent('bad', 'Status database tidak terbaca'); }
+    if (!prev.db.ok && cur.db.ok) { addEvent('ok', 'Status database terbaca lagi'); }
     if (prev.db.ok && cur.db.ok) {
       if (prev.db.primary && cur.db.primary && prev.db.primary !== cur.db.primary) {
-        addEvent('warn', 'Database utama pindah dari ' + prev.db.primary + ' ke ' + cur.db.primary + ' (dipilih otomatis oleh cluster).');
+        addEvent('warn', 'Database utama pindah ke ' + cur.db.primary, 'Dari ' + prev.db.primary + ', dipilih otomatis oleh cluster.');
       }
-      if (prev.db.primary && !cur.db.primary) { addEvent('bad', 'Tidak ada database utama: laporan drone tidak bisa disimpan.'); }
-      if (!prev.db.primary && cur.db.primary) { addEvent('ok', 'Database utama aktif lagi: ' + cur.db.primary + '.'); }
+      if (prev.db.primary && !cur.db.primary) { addEvent('bad', 'Tidak ada database utama', 'Laporan drone tidak bisa disimpan.'); }
+      if (!prev.db.primary && cur.db.primary) { addEvent('ok', 'Database utama aktif lagi: ' + cur.db.primary); }
 
       var pm = byName(prev.db.members);
       cur.db.members.forEach(function (m) {
         var p = pm[m.name];
-        if (!p) { addEvent('info', m.name + ' bergabung ke cluster database.'); return; }
+        if (!p) { addEvent('info', m.name + ' bergabung ke cluster'); return; }
         if (p.state === m.state) { return; }
         if (m.state === 'ONLINE') {
-          addEvent('ok', m.name + ' kembali bergabung sebagai ' + (m.role === 'PRIMARY' ? 'database utama.' : 'cadangan.'));
+          addEvent('ok', m.name + ' kembali bergabung', m.role === 'PRIMARY' ? 'Sebagai database utama.' : 'Sebagai cadangan.');
         } else if (m.state === 'RECOVERING') {
-          addEvent('warn', m.name + ' hidup lagi dan sedang menyusul data yang tertinggal.');
+          addEvent('warn', m.name + ' sedang pulih', 'Menyusul data yang tertinggal.');
         } else if (p.state === 'ONLINE') {
-          addEvent('bad', m.name + ' keluar dari cluster database. Node lain tetap melayani.');
+          addEvent('bad', m.name + ' keluar dari cluster', 'Node database lain tetap melayani.');
         }
       });
       Object.keys(pm).forEach(function (name) {
         if (!cur.db.members.some(function (m) { return m.name === name; })) {
-          addEvent('info', name + ' dikeluarkan dari cluster database.');
+          addEvent('info', name + ' dikeluarkan dari cluster');
         }
       });
     }
 
     cur.telemetry.drones.forEach(function (d) {
       if (!knownDrones[d.drone_id] && d.age_s < ACTIVE_S) {
-        addEvent('info', 'Drone ' + d.drone_id + ' mulai mengirim laporan.');
+        addEvent('info', 'Drone ' + d.drone_id + ' mulai melapor');
       }
       knownDrones[d.drone_id] = true;
+    });
+  }
+
+  // ------------------------------------------------------------------ panduan
+  each('[role="tab"][data-guide]', function (t) {
+    t.addEventListener('click', function () {
+      var g = t.getAttribute('data-guide');
+      each('[role="tab"][data-guide]', function (x) { x.setAttribute('aria-selected', String(x === t)); });
+      each('.guide-panel', function (p) { p.hidden = p.getAttribute('data-guide') !== g; });
+      closePop();
+      refit();
+    });
+  });
+
+  each('.step', function (s, i) {
+    var key = 'step:' + i;
+    s.setAttribute('data-pop-key', key);
+    s.addEventListener('click', function () {
+      togglePop(s, key, function () {
+        return {
+          title: s.querySelector('strong').textContent,
+          lines: [s.querySelector('.step__short').textContent, s.querySelector('.step__long').textContent],
+          analogy: s.querySelector('em').textContent
+        };
+      });
+    });
+  });
+
+  function setVar(name, value) {
+    each('[data-var="' + name + '"]', function (e) { if (e.textContent !== value) { e.textContent = value; } });
+  }
+
+  /** Perintah uji failover memakai nama node yang sedang bertugas (pemegang VIP, database utama). */
+  function renderGuideVars(data) {
+    var holder = holderOf(data) || (data.lbs[0] ? data.lbs[0].name : 'lb1');
+    var other = data.lbs.filter(function (lb) { return lb.name !== holder; })[0];
+    setVar('lb', holder);
+    setVar('lb-other', other ? other.name : 'lb2');
+    if (data.db.primary) { setVar('primary', data.db.primary); }
+    renderResilience(data);
+  }
+
+  /**
+   * "Ketahanan saat ini": berapa node lagi yang boleh mati per lapisan sementara layanan tetap jalan.
+   * LB & web: cukup 1 yang hidup → toleransi = hidup − 1. DB: butuh mayoritas → toleransi = online − quorum.
+   * (Keepalived tidak terlihat dari sini; LB dihitung dari HAProxy yang menjawab.)
+   */
+  function renderResilience(data) {
+    var lbUp = data.lbs.filter(function (lb) { return lb.haproxy; }).length;
+    var webUp = data.webs.filter(function (w) { return w.state === 'UP'; }).length;
+    var q = data.db.quorum;
+    var dbDown = !data.db.ok || !data.db.primary || !q;
+    var layers = {
+      lb: lbUp === 0 ? null : lbUp - 1,
+      web: webUp === 0 ? null : webUp - 1,
+      db: dbDown ? null : Math.max(0, q.online - q.need)
+    };
+    Object.keys(layers).forEach(function (k) {
+      var li = document.querySelector('[data-resil="' + k + '"]');
+      var tol = layers[k];
+      li.className = tol === null ? 'is-bad' : tol > 0 ? 'is-ok' : 'is-warn';
+      li.querySelector('b').textContent = tol === null ? 'mati' : tol > 0 ? 'tahan ' + tol + ' mati' : 'tanpa cadangan';
     });
   }
 
@@ -905,6 +1069,7 @@
 
   function setConn(ok, text) {
     $('conn').className = 'conn ' + (ok ? 'is-ok' : 'is-bad');
+    $('conn').title = text;
     $('conn-text').textContent = text;
   }
 
@@ -913,7 +1078,7 @@
     statsLinksDone = true;
     var box = $('stats-links');
     data.lbs.forEach(function (lb) {
-      var a = el('a', '', lb.name + ' (stats HAProxy)');
+      var a = el('a', '', lb.name);
       a.href = 'http://' + lb.ip + ':' + lb.stats_port + '/stats';
       a.target = '_blank';
       a.rel = 'noopener';
@@ -921,6 +1086,44 @@
     });
     var holder = data.lbs.filter(function (lb) { return lb.vip; })[0] || data.lbs[0];
     $('rail-stats').href = 'http://' + holder.ip + ':' + holder.stats_port + '/stats';
+  }
+
+  function onData(data, rtt) {
+    rttHistory.push(rtt);
+    if (rttHistory.length > 40) { rttHistory.shift(); }
+    if (failSince !== null) {
+      addEvent('ok', 'Kontak pulih', 'Setelah ' + ((Date.now() - failSince) / 1000).toFixed(1).replace('.', ',') + ' detik tanpa jawaban.');
+      failSince = null;
+    }
+    var tr = traffic(data);
+    lastData = data;
+    lastTraffic = tr;
+    diffEvents(prev, data);
+    renderHero(data);
+    renderLegend(tr);
+    renderChart();
+    renderMinis(data, tr);
+    renderServers(data, tr);
+    renderSpot(data, rtt);
+    renderLinks(data);
+    renderGuideVars(data);
+    updateMap(data.telemetry);
+    updateDrones(data.telemetry);
+    updateStream(data.telemetry);
+    setConn(true, 'terhubung · ' + rtt + ' ms');
+    prev = data;
+    refit();
+  }
+
+  function onFail() {
+    if (failSince === null) {
+      failSince = Date.now();
+      addEvent('bad', 'Kontak terputus', 'VIP tidak menjawab dashboard.');
+    }
+    setHero('bad', 'Tidak ada jawaban', 'VIP ' + (lastData && lastData.vip ? lastData.vip : '') + ' tidak menjawab. Mencoba lagi…',
+      'Kalau lebih dari beberapa detik, kedua penjaga pintu mungkin mati.');
+    setConn(false, 'terputus');
+    refit();
   }
 
   function poll() {
@@ -934,40 +1137,14 @@
       })
       .then(function (data) {
         clearTimeout(timer);
-        var rtt = Date.now() - started;
-        rttHistory.push(rtt);
-        if (rttHistory.length > 40) { rttHistory.shift(); }
-        if (failSince !== null) {
-          addEvent('ok', 'Kontak dengan layanan pulih setelah ' + ((Date.now() - failSince) / 1000).toFixed(1) + ' detik.');
-          failSince = null;
-        }
-        var tr = traffic(data);
-        lastData = data;
-        lastTraffic = tr;
-        diffEvents(prev, data);
-        renderHero(data);
-        renderLegend(tr);
-        renderChart();
-        renderMinis(data, tr);
-        renderServers(data, tr);
-        renderSpot(data, rtt);
-        renderLinks(data);
-        updateMap(data.telemetry);
-        updateDrones(data.telemetry);
-        updateStream(data.telemetry);
-        setConn(true, 'terhubung · ' + rtt + ' ms');
-        prev = data;
-      })
-      .catch(function () {
+        onData(data, Date.now() - started);
+      }, function () {
         clearTimeout(timer);
-        if (failSince === null) {
-          failSince = Date.now();
-          addEvent('bad', 'Dashboard kehilangan kontak dengan layanan (VIP tidak menjawab).');
-        }
-        $('hero').className = 'hero hero--bad';
-        $('hero-line1').textContent = 'Tidak ada jawaban dari VIP ' + (lastData && lastData.vip ? lastData.vip : '') + '. Mencoba lagi…';
-        $('hero-line2').textContent = 'Kalau berlangsung lebih dari beberapa detik, kedua penjaga pintu mungkin mati.';
-        setConn(false, 'terputus');
+        onFail();
+      })
+      .catch(function (err) {
+        // galat di kode tampilan: catat di konsol, jangan dianggap "kontak terputus"
+        if (window.console) { console.error(err); }
       })
       .then(function () {
         setTimeout(poll, Math.max(0, POLL_MS - (Date.now() - started)));
@@ -1016,14 +1193,14 @@
       return r.json().catch(function () { return {}; }).then(function (body) {
         if (!r.ok || !body.ok) { throw new Error('gagal'); }
         sim.sent++;
-        if (sim.failStreak > 0) { addEvent('ok', 'Laporan drone tersimpan lagi, kali ini di ' + body.db_node + '.'); }
+        if (sim.failStreak > 0) { addEvent('ok', 'Laporan tersimpan lagi', 'Kali ini di ' + body.db_node + '.'); }
         sim.failStreak = 0;
       });
     }).catch(function () {
       sim.failed++;
       sim.failStreak++;
       if (sim.failStreak === 1) {
-        addEvent('warn', 'Laporan ' + d.id + ' gagal disimpan. Biasa terjadi sesaat ketika database utama berpindah.');
+        addEvent('warn', 'Laporan ' + d.id + ' gagal disimpan', 'Biasa terjadi sesaat ketika database utama berpindah.');
       }
     }).then(function () {
       clearTimeout(t);
@@ -1042,9 +1219,15 @@
     });
   }
 
+  function simStatus(text) {
+    var p = $('sim-text');
+    p.textContent = text;
+    p.hidden = false;
+  }
+
   function simTick() {
     if (Date.now() >= sim.endAt) {
-      simStop('Simulasi selesai (' + SIM_MINUTES + ' menit).');
+      simStop('Simulasi selesai (' + SIM_MINUTES + ' menit)');
       return;
     }
     sim.drones.forEach(function (d) {
@@ -1054,8 +1237,7 @@
     var left = Math.max(0, Math.round((sim.endAt - Date.now()) / 1000));
     var clock = Math.floor(left / 60) + ':' + pad(left % 60);
     simLabel('Hentikan simulasi (' + clock + ')', true);
-    $('sim-text').textContent = 'Simulasi berjalan: ' + fmt(sim.sent) + ' laporan tersimpan, ' + sim.failed +
-      ' gagal. Berhenti sendiri dalam ' + clock + '.';
+    simStatus('Simulasi berjalan · ' + fmt(sim.sent) + ' tersimpan · ' + sim.failed + ' gagal · sisa ' + clock);
   }
 
   function simStart() {
@@ -1069,7 +1251,7 @@
     sim.endAt = Date.now() + SIM_MINUTES * 60 * 1000;
     sim.running = true;
     sim.timer = setInterval(simTick, 1000);
-    addEvent('info', 'Simulasi 3 drone (ELANG-1..3) dimulai dari browser ini.');
+    addEvent('info', 'Simulasi 3 drone dimulai', 'ELANG-1..3, dikirim dari browser ini lewat VIP.');
     fittedOnce = false;
     simTick();
   }
@@ -1078,16 +1260,124 @@
     clearInterval(sim.timer);
     sim.running = false;
     simLabel('Luncurkan drone simulasi', false);
-    $('sim-text').textContent = reason + ' ' + fmt(sim.sent) + ' laporan tersimpan, ' + sim.failed + ' gagal.';
-    addEvent('info', reason);
+    simStatus(reason + ' · ' + fmt(sim.sent) + ' tersimpan · ' + sim.failed + ' gagal');
+    addEvent('info', reason, fmt(sim.sent) + ' laporan tersimpan, ' + sim.failed + ' gagal.');
   }
 
   SIM_BUTTONS.forEach(function (id) {
     $(id).addEventListener('click', function () {
-      if (sim.running) { simStop('Simulasi dihentikan.'); } else { simStart(); }
+      if (sim.running) { simStop('Simulasi dihentikan'); } else { simStart(); }
     });
   });
 
+  // ------------------------------------------------------------------ popover penjelasan
+  var pop = { key: null, anchor: null, get: null };
+
+  function fillPop(c) {
+    $('pop-title').textContent = c.title;
+    var body = $('pop-body');
+    clear(body);
+    if (c.meta) { body.appendChild(el('p', 'pop__meta', c.meta)); }
+    (c.lines || []).forEach(function (t) { if (t) { body.appendChild(el('p', '', t)); } });
+    if (c.analogy) { body.appendChild(el('em', '', c.analogy)); }
+  }
+
+  function togglePop(anchor, key, get) {
+    if (pop.key === key) { closePop(); return; }
+    var c = get();
+    if (!c) { return; }
+    closePop();
+    pop.key = key;
+    pop.anchor = anchor;
+    pop.get = get;
+    anchor.setAttribute('aria-expanded', 'true');
+    fillPop(c);
+    $('pop').hidden = false;
+    placePop();
+  }
+
+  function refreshPop() {
+    if (!pop.key) { return; }
+    var anchor = document.querySelector('[data-pop-key="' + pop.key + '"]');
+    var c = anchor ? pop.get() : null;
+    if (!c) { closePop(); return; }
+    pop.anchor = anchor;
+    fillPop(c);
+    placePop();
+  }
+
+  function closePop() {
+    if (pop.anchor) { pop.anchor.removeAttribute('aria-expanded'); }
+    pop.key = null;
+    pop.anchor = null;
+    pop.get = null;
+    $('pop').hidden = true;
+  }
+
+  /** PC: di samping elemen yang diklik (kiri kalau elemen di separuh kanan layar). HP: lembar di atas menu bawah (CSS). */
+  function placePop() {
+    var p = $('pop');
+    if (p.hidden || !pop.anchor) { return; }
+    if (window.innerWidth <= 760) { p.style.left = ''; p.style.top = ''; return; }
+    var r = pop.anchor.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) { closePop(); return; }   // elemennya sedang tersembunyi
+    var w = p.offsetWidth;
+    var h = p.offsetHeight;
+    var m = 12;
+    var left = r.left + r.width / 2 > window.innerWidth / 2 ? r.left - w - m : r.right + m;
+    left = Math.max(m, Math.min(left, window.innerWidth - w - m));
+    var top = Math.max(m, Math.min(r.top, window.innerHeight - h - m));
+    p.style.left = Math.round(left) + 'px';
+    p.style.top = Math.round(top) + 'px';
+  }
+
+  $('pop-close').addEventListener('click', closePop);
+  document.addEventListener('click', function (e) {
+    if (pop.key && !e.target.closest('#pop') && !e.target.closest('[data-pop-key]')) { closePop(); }
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closePop(); } });
+
+  // ------------------------------------------------------------------ muat satu layar (tanpa scroll)
+  function overflows(box) { return box.scrollHeight > box.clientHeight + 1; }
+
+  /** Kalau isi kotak lebih tinggi dari ruangnya: .is-tight (teks detail hilang, jarak rapat); masih tidak muat → scroll di dalam kotak. */
+  function fitBox(box) {
+    if (!box || box.offsetParent === null) { return; }
+    box.classList.remove('is-tight', 'is-scroll');
+    if (overflows(box)) {
+      box.classList.add('is-tight');
+      if (overflows(box)) { box.classList.add('is-scroll'); }
+    }
+  }
+
+  /** Daftar yang tumbuh (kejadian, data masuk): sembunyikan baris yang tidak muat; yang terbaru ada di atas. */
+  function fitList(box, items) {
+    if (!box || box.offsetParent === null) { return; }
+    var i;
+    for (i = 0; i < items.length; i++) { items[i].hidden = false; }
+    var limit = box.getBoundingClientRect().bottom + 1;
+    for (i = 0; i < items.length; i++) {
+      if (items[i].getBoundingClientRect().bottom > limit) { break; }
+    }
+    for (; i < items.length; i++) { items[i].hidden = true; }
+  }
+
+  var fitQueued = false;
+  function refit() {
+    if (fitQueued) { return; }
+    fitQueued = true;
+    requestAnimationFrame(function () {
+      fitQueued = false;
+      fitBox(document.querySelector('.view.is-active'));
+      fitBox($('side'));
+      fitList($('events'), $('events').children);
+      fitList($('stream-box'), $('stream').children);
+      placePop();
+    });
+  }
+  window.addEventListener('resize', refit);
+
+  syncModeButtons();
   show(viewFromHash());
   poll();
 }());

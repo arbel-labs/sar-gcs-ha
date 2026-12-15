@@ -45,13 +45,18 @@ vagrant up               # node lain (pertama kali lama karena unduh box)
 
 Lalu buka:
 
-- Dashboard "Pusat Kendali GCS": http://192.168.10.10 — satu halaman untuk semuanya:
+- Dashboard "Pusat Kendali GCS": http://192.168.10.10 — satu halaman untuk semuanya, bisa dibuka di PC
+  maupun HP (tiap menu muat satu layar tanpa scroll):
   - **Ringkasan**: status dalam bahasa awam, grafik laporan drone per server aplikasi (2 menit terakhir),
-    waktu respons, pembagian beban, dan daftar semua server (klik untuk penjelasan)
+    waktu respons, pembagian beban, dan daftar semua server (klik untuk penjelasan; di tablet/HP ada di
+    menu **Server**)
   - **Peta**: posisi & jejak drone; tombol *Luncurkan drone simulasi* menerbangkan 3 drone dari browser
     (tidak perlu terminal)
   - **Kejadian**: linimasa otomatis (server mati/hidup, VIP pindah, database utama berganti) + data masuk
-  - **Panduan**: penjelasan tiap komponen dengan analogi + perintah untuk uji failover
+  - **Panduan**: alur satu laporan drone (klik kartu untuk penjelasan + analogi), ketahanan saat ini
+    (berapa server lagi yang boleh mati), dan perintah untuk uji failover
+  - Tombol **Sederhana / Detail** di kanan atas: Sederhana = teks singkat (bawaan), Detail = ditambah
+    penjelasan untuk presentasi
 - Stats HAProxy: http://192.168.10.11:8404/stats dan http://192.168.10.12:8404/stats
 
 Menjalankan per fase (disarankan supaya tiap bagian dipahami): lihat perintah `--tags` di ROADMAP.

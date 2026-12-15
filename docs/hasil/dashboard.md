@@ -4,7 +4,81 @@ Tanggal: 2026-12-15 WIB · halaman `http://192.168.10.10` (lewat VIP). Diuji den
 dikendalikan lewat DevTools Protocol (klik tombol, baca teks di halaman, ambil screenshot), sambil komponen
 lab dimatikan dan dinyalakan dari terminal.
 
-## Isi
+## Versi 2: responsif, satu layar per menu
+
+Permintaan: tampilan mengikuti ukuran layar (HP sampai PC), tiap menu muat satu layar tanpa scroll, teks tidak
+terlalu banyak, dan ada mode sederhana.
+
+| Yang berubah | Cara kerjanya |
+|---|---|
+| Satu layar per menu | Halaman setinggi layar. Kalau isi menu tidak muat, teks tambahan disembunyikan dan jarak dirapatkan (kelas `is-tight`). Daftar (kejadian, data masuk, kartu drone) hanya menampilkan yang muat, terbaru di atas |
+| Mode **Sederhana** / **Detail** | Tombol di kanan atas. Sederhana (bawaan) = satu kalimat per kartu, Detail = ditambah penjelasan dan analogi. Pilihan diingat browser |
+| Responsif | Lebar ≥1100 px: menu kiri + isi + kolom server. 761–1099 px: kolom server jadi menu **Server**. ≤760 px (HP): menu pindah ke bawah, angka pelengkap disembunyikan |
+| Penjelasan saat diklik | Klik server (lb1, web2, db3, ...) atau kartu Panduan: muncul kotak penjelasan di sampingnya. Di HP kotaknya muncul dari bawah |
+| Ketahanan saat ini (Panduan) | Per lapisan: berapa server lagi yang boleh mati (`tahan 1 mati`, `tanpa cadangan`, `mati`), dihitung dari status langsung |
+| Perintah uji failover (Panduan) | Nama LB dan database di perintah mengikuti keadaan sekarang, mis. `stop keepalived` di LB yang sedang memegang VIP |
+
+Gambar: `dashboard-v2-1-pc-ringkasan.png` (PC, normal), `dashboard-v2-2-pc-web2-mati.png` (saat web2 mati),
+`dashboard-v2-3-laptop-panduan-detail.png` (laptop 1366×625, mode Detail), `dashboard-v2-4-hp.png`
+(HP 390×720: Ringkasan, Peta, Server, Panduan).
+
+### Uji "tanpa scroll"
+
+Edge headless membuka dashboard di 7 ukuran, semua menu, kedua mode. Simulasi drone dinyalakan supaya daftar
+kejadian dan data masuk penuh. Lalu tinggi halaman dibandingkan dengan tinggi layar. Ukuran = area halaman
+di browser (layar dikurangi tab dan bilah alamat).
+
+| Ukuran | Contoh | Menu | Sederhana | Detail |
+|---|---|---|---|---|
+| 1920×940 | monitor 1920×1080 | 4 | muat | muat |
+| 1536×730 | laptop 1920×1080, zoom 125% | 4 | muat | muat |
+| 1366×625 | laptop 1366×768 | 4 | muat | muat |
+| 1024×700 | tablet mendatar | 5 | muat | muat |
+| 768×960 | tablet tegak | 5 | muat | muat |
+| 390×720 | HP | 5 | muat | muat, Panduan & Server dirapatkan |
+| 360×620 | HP kecil | 5 | muat, Panduan & Server dirapatkan | muat, Panduan & Server dirapatkan |
+
+```
+SEMUA MUAT: 32 layar tanpa scroll (mode simple)
+SEMUA MUAT: 32 layar tanpa scroll (mode detail)
+```
+
+"Dirapatkan" = teks tambahan disembunyikan otomatis; penjelasan lengkapnya tetap bisa dibuka dengan klik kartu.
+Layar yang lebih pendek dari 520 px (HP dimiringkan) sengaja boleh scroll: lebih baik daripada isinya terpotong.
+
+### Uji klik dan ubah ukuran
+
+| Uji | Hasil |
+|---|---|
+| PC 1600×900, klik web2 | kotak `web2 · sehat` muncul di samping (masih di dalam layar): IP + `40 laporan drone diterima dalam 2 menit terakhir`. Klik di luar → tertutup |
+| Klik kartu Panduan ke-4 | kalimat ringkas + penjelasan + analogi. Tombol Esc → tertutup |
+| HP 390×720, klik db3 | kotak `db3 · utama` muncul dari bawah, di atas menu |
+| Menu Server di lebar 1024 px, jendela dilebarkan ke 1440 px | otomatis pindah ke Ringkasan, kolom server muncul lagi di kanan |
+
+### Uji failover dengan tampilan baru
+
+| Aksi | Tampilan dashboard |
+|---|---|
+| Sebelum | `Semua layanan normal` · Ketahanan: penjaga pintu `tahan 1 mati`, server aplikasi `tahan 2 mati`, database `tahan 1 mati` |
+| `systemctl stop apache2` di web2 | hero kuning `Ada gangguan, layanan tetap jalan` / `Bermasalah: web2 mati.` · web2 merah · `2/3 sehat`, `Gangguan` · server aplikasi `tahan 1 mati` · kejadian `07:24:27 web2 mati` |
+| `start apache2` | kembali `Semua layanan normal` · kejadian `07:24:43 web2 sehat lagi` · server aplikasi `tahan 2 mati` |
+
+### Deploy dan tes lama
+
+```
+site.yml --tags app     : web1–3 changed=1 (kode baru) → run ulang: semua host changed=0
+php -l index.php        : No syntax errors (web1–3)
+sha256 app.js/app.css/index.php : sama di web1, web2, web3 dan di repo
+probe.py --duration 10  : 50/50 berhasil (semua lewat lb1)
+lb_distribution.sh 30   : web1=11 web2=10 web3=9
+```
+
+## Versi 1 (uji pertama)
+
+Isi dan perilaku failover di bawah ini tetap berlaku di versi 2; yang berubah hanya tata letak dan jumlah teks.
+Gambar versi 1 memperlihatkan tampilan lama.
+
+### Isi
 
 | Halaman | Isi | Sumber data |
 |---|---|---|
@@ -17,7 +91,7 @@ lab dimatikan dan dinyalakan dari terminal.
 Gambar: `dashboard-1-ringkasan.png` (normal), `dashboard-2-db1-mati.png` (saat database utama mati),
 `dashboard-3-kejadian.png` (linimasa setelah semua uji), `dashboard-4-peta.png`, `dashboard-5-panduan.png`.
 
-## Deploy
+### Deploy
 
 `site.yml --tags app,cluster`:
 
@@ -30,7 +104,7 @@ run 2: semua host changed=0
 `php -l` lolos di web1–3. `api/status.php` menjawab dalam ±60 ms (termasuk mengambil stats dari 2 LB secara
 paralel dan 6 query ke DB lewat Router port RO).
 
-## Uji dari browser
+### Uji dari browser
 
 Tombol **Luncurkan drone simulasi** diklik: 12 detik kemudian `Simulasi berjalan: 36 laporan tersimpan, 0 gagal`
 (3 drone × 1 laporan/detik), linimasa mencatat `Drone ELANG-1/2/3 mulai mengirim laporan`.
@@ -66,7 +140,7 @@ Linimasa yang tercatat otomatis (urut waktu):
 (Jam di linimasa = saat dashboard melihat perubahan; `vagrant ssh` dari Windows sendiri butuh ±5–9 detik
 sebelum perintahnya benar-benar jalan di VM.)
 
-## Tes lama tetap lulus
+### Tes lama tetap lulus
 
 `probe.py --duration 10`: 50/50 berhasil. `lb_distribution.sh`: 30/30 berhasil, pembagian 11/11/8 karena tab
 dashboard yang terbuka di laptop (192.168.10.1, terlihat di `tcpdump` lb1) ikut mengirim request ke VIP tiap

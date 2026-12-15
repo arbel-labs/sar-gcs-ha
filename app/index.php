@@ -5,6 +5,9 @@ declare(strict_types=1);
  * Dashboard "Pusat Kendali GCS": satu halaman untuk melihat seluruh lab.
  * Halaman ini hanya kerangka. Isinya diisi assets/app.js dari api/status.php tiap ±1 detik, dan tombol
  * simulasi mengirim telemetry lewat api/telemetry.php (sama seperti tests/drone_sim.py).
+ *
+ * Tata letak: tiap menu muat satu layar tanpa scroll, di PC maupun HP. Teks tambahan diberi kelas d-only dan
+ * hanya tampil di mode "Detail"; penjelasan panjang muncul di popover saat sebuah kartu/server diklik.
  */
 function asset(string $path): string
 {
@@ -13,19 +16,21 @@ function asset(string $path): string
 }
 ?>
 <!doctype html>
-<html lang="id">
+<html lang="id" data-mode="simple">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#2b2d33">
 <title>GCS SAR — Pusat Kendali</title>
 <link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="<?= asset('assets/app.css') ?>">
+<script>try { if (localStorage.getItem('gcs.mode') === 'detail') { document.documentElement.setAttribute('data-mode', 'detail'); } } catch (e) {}</script>
 </head>
 <body>
-<div class="shell" id="shell">
+<div class="shell" id="shell" data-view="home">
 
-  <!-- ============================================================ sidebar -->
+  <!-- ============================================================ menu (kiri di PC, bawah di HP) -->
   <nav class="rail" aria-label="Menu">
     <div class="rail__logo" title="GCS SAR">
       <svg viewBox="0 0 40 40" aria-hidden="true">
@@ -36,34 +41,43 @@ function asset(string $path): string
       </svg>
     </div>
     <div class="rail__nav">
-      <button class="rail__btn is-active" data-view="home" aria-label="Ringkasan" title="Ringkasan"><span data-icon="home"></span></button>
-      <button class="rail__btn" data-view="map" aria-label="Peta drone" title="Peta drone"><span data-icon="map"></span></button>
-      <button class="rail__btn" data-view="events" aria-label="Kejadian" title="Kejadian"><span data-icon="bell"></span><i class="rail__badge" id="events-badge" hidden></i></button>
-      <button class="rail__btn" data-view="guide" aria-label="Panduan" title="Panduan &amp; uji failover"><span data-icon="book"></span></button>
+      <button type="button" class="rail__btn is-active" data-view="home" aria-label="Ringkasan" title="Ringkasan"><span data-icon="home"></span><span class="rail__label">Ringkasan</span></button>
+      <button type="button" class="rail__btn" data-view="map" aria-label="Peta drone" title="Peta drone"><span data-icon="map"></span><span class="rail__label">Peta</span></button>
+      <button type="button" class="rail__btn" data-view="events" aria-label="Kejadian" title="Kejadian"><span data-icon="bell"></span><span class="rail__label">Kejadian</span><i class="rail__badge" id="events-badge" hidden></i></button>
+      <button type="button" class="rail__btn rail__btn--server" data-view="server" aria-label="Status server" title="Status server"><span data-icon="servers"></span><span class="rail__label">Server</span></button>
+      <button type="button" class="rail__btn" data-view="guide" aria-label="Panduan" title="Panduan &amp; uji failover"><span data-icon="book"></span><span class="rail__label">Panduan</span></button>
     </div>
     <a class="rail__btn rail__btn--bottom" id="rail-stats" href="#" target="_blank" rel="noopener" aria-label="Detail teknis HAProxy" title="Detail teknis HAProxy"><span data-icon="external"></span></a>
   </nav>
 
   <!-- ============================================================ panel utama -->
   <main class="board">
-    <div class="topline">
+    <header class="topline">
+      <span class="topline__title" id="view-title">Ringkasan</span>
       <label class="search">
         <span data-icon="search"></span>
         <input id="search" type="search" placeholder="Cari drone…" autocomplete="off" aria-label="Cari drone">
       </label>
-      <div class="conn" id="conn" title="Menghubungkan…">
-        <span class="conn__dot"></span>
-        <span class="conn__text" id="conn-text">menghubungkan</span>
+      <div class="topline__right">
+        <div class="seg" role="group" aria-label="Banyaknya penjelasan">
+          <button type="button" data-set-mode="simple" aria-pressed="true" title="Teks singkat saja">Sederhana</button>
+          <button type="button" data-set-mode="detail" aria-pressed="false" title="Tambah keterangan teknis">Detail</button>
+        </div>
+        <div class="conn" id="conn" title="Menghubungkan…">
+          <span class="conn__dot"></span>
+          <span class="conn__text" id="conn-text">menghubungkan</span>
+        </div>
       </div>
-    </div>
+    </header>
 
     <!-- ---------------------------------------------------------- Ringkasan -->
     <section class="view is-active" data-view="home" aria-label="Ringkasan">
       <div class="hero hero--wait" id="hero">
         <div class="hero__text">
-          <h1>Halo, Tim SAR!</h1>
-          <p id="hero-line1">Menghubungkan ke layanan…</p>
-          <p id="hero-line2"></p>
+          <span class="hero__hello">Halo, Tim SAR!</span>
+          <h1 id="hero-title">Menghubungkan…</h1>
+          <p id="hero-line1"></p>
+          <p class="d-only" id="hero-line2"></p>
           <button type="button" class="hero__cta" id="btn-sim-hero"><span data-icon="play"></span><span class="sim-label">Luncurkan drone simulasi</span></button>
         </div>
         <svg class="hero__art" viewBox="0 0 320 200" aria-hidden="true">
@@ -87,8 +101,8 @@ function asset(string $path): string
       <div class="card chart-card">
         <div class="chart-head">
           <div>
-            <h2>Laporan drone per server aplikasi</h2>
-            <p class="muted">2 menit terakhir, dihitung tiap 5 detik. Garis putus-putus = bagian adil jika beban dibagi rata.</p>
+            <h2>Laporan drone per server</h2>
+            <p class="muted d-only">2 menit terakhir, dihitung tiap 5 detik. Garis putus-putus = bagian adil kalau beban dibagi rata.</p>
           </div>
           <ul class="chips" id="chart-legend"></ul>
         </div>
@@ -96,27 +110,27 @@ function asset(string $path): string
           <svg id="chart-svg" viewBox="0 0 1000 300" preserveAspectRatio="none" role="img" aria-label="Grafik laporan drone per server aplikasi"></svg>
           <div class="chart__labels" id="chart-x"></div>
           <div class="chart__tip" id="chart-tip" hidden></div>
-          <p class="chart__empty" id="chart-empty" hidden>Belum ada laporan drone dalam 2 menit terakhir.<br>Tekan <b>Luncurkan drone simulasi</b> di atas.</p>
+          <p class="chart__empty" id="chart-empty" hidden>Belum ada laporan drone.<br>Tekan <b>Luncurkan drone simulasi</b>.</p>
         </div>
       </div>
 
       <div class="minis">
         <div class="card mini">
-          <div class="mini__head"><span>Laporan tersimpan</span><span class="trend" id="kpi-rate"></span></div>
+          <div class="mini__head"><span><span class="lbl-long">Laporan tersimpan</span><span class="lbl-short">Laporan</span></span><span class="trend" id="kpi-rate"></span></div>
           <strong class="mini__value" id="kpi-total">—</strong>
           <svg class="spark" id="spark-total" viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true"></svg>
         </div>
         <div class="card mini">
-          <div class="mini__head"><span>Waktu respons</span><span class="trend trend--muted" id="kpi-rtt-avg"></span></div>
+          <div class="mini__head"><span><span class="lbl-long">Waktu respons</span><span class="lbl-short">Respons</span></span><span class="trend trend--muted" id="kpi-rtt-avg"></span></div>
           <strong class="mini__value" id="kpi-rtt">—</strong>
           <svg class="spark" id="spark-rtt" viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true"></svg>
         </div>
-        <div class="card mini">
+        <div class="card mini mini--bars">
           <div class="mini__head">
             <span>Pembagian beban</span>
-            <span class="toggle" role="tablist">
-              <button type="button" class="is-on" data-split="web" role="tab">Web</button>
-              <button type="button" data-split="db" role="tab">DB</button>
+            <span class="toggle" role="group" aria-label="Lihat pembagian">
+              <button type="button" class="is-on" data-split="web" aria-pressed="true">Web</button>
+              <button type="button" data-split="db" aria-pressed="false">DB</button>
             </span>
           </div>
           <div class="bars" id="bars"></div>
@@ -128,105 +142,147 @@ function asset(string $path): string
     <section class="view" data-view="map" aria-label="Peta drone">
       <div class="card map-card">
         <div class="card__head">
-          <div>
-            <h2>Peta drone</h2>
-            <p class="muted">Posisi terakhir tiap drone dibaca dari database. Garis = jejak terbang, ⛺ = posko.</p>
+          <div class="card__title">
+            <h2>Peta drone <span class="count" id="drone-count"></span></h2>
+            <p class="muted d-only">Garis = jejak terbang, ⛺ = posko. Simulasi terbang pola pencarian "kotak melebar" selama 5 menit.</p>
           </div>
           <div class="card__actions">
-            <button type="button" class="btn btn--ghost" id="btn-fit">Pusatkan</button>
-            <button type="button" class="btn btn--accent" id="btn-sim-map"><span data-icon="play"></span><span class="sim-label">Luncurkan drone simulasi</span></button>
+            <button type="button" class="btn btn--ghost" id="btn-fit" aria-label="Pusatkan peta" title="Pusatkan peta ke semua drone"><span data-icon="target"></span><span class="btn__label">Pusatkan</span></button>
+            <button type="button" class="btn btn--accent" id="btn-sim-map" aria-label="Luncurkan / hentikan drone simulasi"><span data-icon="play"></span><span class="btn__label sim-label">Luncurkan drone simulasi</span></button>
           </div>
         </div>
-        <div id="map" class="map" role="img" aria-label="Peta posisi drone"></div>
-        <p class="muted sim-status" id="sim-text">Drone simulasi terbang dengan pola pencarian "kotak melebar" di sekitar posko, melapor tiap detik lewat VIP, dan berhenti sendiri setelah 5 menit.</p>
+        <div class="map-wrap"><div id="map" class="map" role="img" aria-label="Peta posisi drone"></div></div>
+        <p class="sim-status" id="sim-text" hidden></p>
+        <ul class="drones" id="drone-list"></ul>
       </div>
-      <ul class="drones" id="drone-list"></ul>
     </section>
 
     <!-- ---------------------------------------------------------- Kejadian -->
     <section class="view" data-view="events" aria-label="Kejadian">
       <div class="duo">
-        <div class="card">
+        <div class="card list-card">
           <div class="card__head">
             <div>
               <h2>Linimasa kejadian</h2>
-              <p class="muted">Dicatat browser ini sejak halaman dibuka: server mati/hidup, VIP pindah, database utama berganti.</p>
+              <p class="muted d-only">Dicatat browser ini sejak halaman dibuka.</p>
             </div>
           </div>
           <ol class="events" id="events"></ol>
         </div>
-        <div class="card">
+        <div class="card list-card">
           <div class="card__head">
             <div>
               <h2>Data masuk</h2>
-              <p class="muted">"Diterima oleh" berganti-ganti (beban dibagi rata). "Disimpan di" selalu database utama.</p>
+              <p class="muted d-only">"Diterima" berganti-ganti (beban dibagi rata). "Disimpan" selalu di database utama.</p>
             </div>
           </div>
-          <table class="stream">
-            <thead><tr><th>Jam</th><th>Drone</th><th>Diterima oleh</th><th>Disimpan di</th></tr></thead>
-            <tbody id="stream"></tbody>
-          </table>
+          <div class="table-fit" id="stream-box">
+            <table class="stream">
+              <thead><tr><th>Jam</th><th>Drone</th><th>Diterima</th><th>Disimpan</th></tr></thead>
+              <tbody id="stream"></tbody>
+            </table>
+          </div>
         </div>
       </div>
     </section>
 
     <!-- ---------------------------------------------------------- Panduan -->
     <section class="view" data-view="guide" aria-label="Panduan">
-      <div class="explain">
-        <div class="card explain__item">
-          <span class="avatar avatar--vip"><span data-icon="pin"></span></span>
-          <h3>Alamat tunggal (VIP)</h3>
-          <p>Drone dan operator cukup tahu satu alamat. Alamat ini "dipinjam" penjaga pintu yang sedang bertugas,
-            dan pindah sendiri ke penjaga cadangan dalam ±1 detik kalau yang bertugas mati.
-            <em>Ibarat nomor darurat 112: nomornya tetap, petugas yang mengangkat bisa berganti.</em></p>
-        </div>
-        <div class="card explain__item">
-          <span class="avatar avatar--lb"><span data-icon="lb"></span></span>
-          <h3>Penjaga pintu (load balancer)</h3>
-          <p>Dua server HAProxy + Keepalived. Satu bertugas membagi permintaan secara bergiliran, satu siaga.
-            Tiap 2 detik ia memeriksa server aplikasi; yang tidak menjawab tidak diberi permintaan.
-            <em>Ibarat petugas antrean yang mengarahkan orang ke loket yang buka.</em></p>
-        </div>
-        <div class="card explain__item">
-          <span class="avatar avatar--web"><span data-icon="web"></span></span>
-          <h3>Server aplikasi (web)</h3>
-          <p>Beberapa server dengan kode yang sama persis (disalin Ansible). Mana pun yang melayani, hasilnya sama,
-            jadi satu mati tidak masalah. Menambah server = 1 baris inventory + 1 perintah.
-            <em>Ibarat beberapa loket dengan petugas yang dilatih sama.</em></p>
-        </div>
-        <div class="card explain__item">
-          <span class="avatar avatar--db"><span data-icon="db"></span></span>
-          <h3>Database (InnoDB Cluster)</h3>
-          <p>Satu node utama menerima tulisan, node cadangan menyalin setiap transaksi dan melayani baca. Kalau
-            utama mati, sisanya memilih utama baru otomatis dalam ±1 detik, asal mayoritas masih hidup.
-            <em>Ibarat buku catatan yang selalu disalin ke beberapa lemari.</em></p>
+      <div class="seg seg--tabs" role="tablist" aria-label="Isi panduan">
+        <button type="button" role="tab" data-guide="how" aria-selected="true">Cara kerja</button>
+        <button type="button" role="tab" data-guide="test" aria-selected="false">Uji failover</button>
+      </div>
+
+      <div class="guide-panel" data-guide="how" role="tabpanel">
+        <p class="guide-lead">Perjalanan satu laporan drone <span class="muted">· klik kartu untuk penjelasan</span></p>
+        <ol class="flow">
+          <li>
+            <button type="button" class="step" data-explain>
+              <span class="step__num">1</span>
+              <span class="avatar avatar--vip"><span data-icon="pin"></span></span>
+              <strong>Alamat tunggal (VIP)</strong>
+              <span class="step__short">Satu alamat tetap untuk semua drone.</span>
+              <span class="step__long d-only">Dipegang penjaga pintu yang bertugas. Kalau ia mati, alamat pindah sendiri ke cadangan dalam ±1 detik.</span>
+              <em class="d-only">Ibarat nomor darurat 112: nomornya tetap, petugasnya bisa berganti.</em>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="step" data-explain>
+              <span class="step__num">2</span>
+              <span class="avatar avatar--lb"><span data-icon="lb"></span></span>
+              <strong>Penjaga pintu</strong>
+              <span class="step__short">Membagi laporan ke server yang sehat.</span>
+              <span class="step__long d-only">2 server HAProxy + Keepalived: satu bertugas, satu siaga. Tiap 2 detik ia memeriksa server aplikasi; yang tidak menjawab dilewati.</span>
+              <em class="d-only">Ibarat petugas antrean yang mengarahkan orang ke loket yang buka.</em>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="step" data-explain>
+              <span class="step__num">3</span>
+              <span class="avatar avatar--web"><span data-icon="web"></span></span>
+              <strong>Server aplikasi</strong>
+              <span class="step__short">Server kembar: satu mati, yang lain melayani.</span>
+              <span class="step__long d-only">Kodenya sama persis karena dipasang Ansible. Menambah server cukup 1 baris inventory + 1 perintah.</span>
+              <em class="d-only">Ibarat beberapa loket dengan petugas yang dilatih sama.</em>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="step" data-explain>
+              <span class="step__num">4</span>
+              <span class="avatar avatar--db"><span data-icon="db"></span></span>
+              <strong>Database</strong>
+              <span class="step__short">Data disalin ke beberapa server.</span>
+              <span class="step__long d-only">Satu node utama menerima tulisan, sisanya menyalin. Kalau utama mati, utama baru dipilih otomatis dalam ±1 detik selama mayoritas hidup.</span>
+              <em class="d-only">Ibarat buku catatan yang selalu disalin ke beberapa lemari.</em>
+            </button>
+          </li>
+        </ol>
+        <div class="resil" title="Berapa node lagi yang boleh mati di tiap lapisan sementara layanan tetap jalan (dihitung dari status saat ini)">
+          <span class="resil__title">Ketahanan saat ini</span>
+          <ul class="resil__list">
+            <li data-resil="lb"><i></i><span>Penjaga pintu</span><b>—</b></li>
+            <li data-resil="web"><i></i><span>Server aplikasi</span><b>—</b></li>
+            <li data-resil="db"><i></i><span>Database</span><b>—</b></li>
+          </ul>
         </div>
       </div>
-      <div class="card">
-        <div class="card__head">
-          <div>
-            <h2>Coba matikan sesuatu</h2>
-            <p class="muted">Untuk dosen &amp; operator. Jalankan di terminal dari folder proyek, lalu lihat halaman Ringkasan dan Kejadian.
-              Nyalakan lagi dengan mengganti <code>stop</code> menjadi <code>start</code>.</p>
+
+      <div class="guide-panel" data-guide="test" role="tabpanel" hidden>
+        <div class="card tests-card">
+          <div class="card__head">
+            <div>
+              <h2>Coba matikan sesuatu</h2>
+              <p class="muted">Jalankan di terminal dari folder proyek, lalu buka Ringkasan. Nyalakan lagi: ganti <code>stop</code> jadi <code>start</code>.</p>
+            </div>
           </div>
+          <ol class="tests">
+            <li>
+              <strong>Server aplikasi mati</strong>
+              <code>vagrant ssh web2 -c "sudo systemctl stop apache2"</code>
+              <span>web2 merah, bebannya pindah ke web lain</span>
+            </li>
+            <li>
+              <strong>Penjaga pintu mati</strong>
+              <code>vagrant ssh <b data-var="lb">lb1</b> -c "sudo systemctl stop keepalived"</code>
+              <span>Jalur pindah ke <b data-var="lb-other">lb2</b> dalam ±1 detik</span>
+            </li>
+            <li>
+              <strong>Database utama mati</strong>
+              <code>vagrant ssh <b data-var="primary">db1</b> -c "sudo systemctl stop mysql"</code>
+              <span>Label "Utama" pindah ke DB lain</span>
+            </li>
+          </ol>
+          <p class="muted links">Detail teknis HAProxy: <span id="stats-links"></span></p>
         </div>
-        <table class="ops">
-          <thead><tr><th>Uji</th><th>Perintah</th><th>Yang akan terlihat</th></tr></thead>
-          <tbody>
-            <tr><td>Server aplikasi mati</td><td><code>vagrant ssh web2 -c "sudo systemctl stop apache2"</code></td><td>web2 merah, grafiknya turun ke nol, web lain menanggung bebannya</td></tr>
-            <tr><td>Penjaga pintu mati</td><td><code>vagrant ssh lb1 -c "sudo systemctl stop keepalived"</code></td><td>Kartu ungu menunjukkan jalur lewat lb2 dalam ±1 detik</td></tr>
-            <tr><td>Database utama mati</td><td><code>vagrant ssh db1 -c "sudo systemctl stop mysql"</code></td><td>Label "Utama" pindah ke node lain; jalankan simulasi drone dulu</td></tr>
-          </tbody>
-        </table>
-        <p class="muted links">Detail teknis HAProxy: <span id="stats-links"></span></p>
       </div>
     </section>
   </main>
 
   <button type="button" class="seam" id="seam" aria-label="Sembunyikan/tampilkan panel kanan" title="Sembunyikan/tampilkan panel kanan"><span data-icon="chevron"></span></button>
 
-  <!-- ============================================================ kolom kanan -->
-  <aside class="side" aria-label="Status server">
+  <!-- ============================================================ kolom kanan (menu "Server" di layar kecil) -->
+  <aside class="side" id="side" aria-label="Status server">
+    <span class="side__title">Status server</span>
     <div class="side__clock">
       <span id="date">—</span>
       <strong id="clock">--:--</strong>
@@ -237,21 +293,30 @@ function asset(string $path): string
         <span class="avatar avatar--glass"><span data-icon="route"></span></span>
         <div class="spot__who">
           <strong>Permintaan barusan</strong>
-          <span id="spot-path">menunggu…</span>
+          <span class="path" id="spot-path"><span>menunggu…</span></span>
         </div>
         <span class="spot__tag" id="spot-tag">via VIP</span>
       </div>
-      <span class="spot__label">Aksi cepat</span>
-      <div class="spot__actions">
-        <button type="button" id="btn-sim-spot" aria-label="Luncurkan / hentikan drone simulasi" title="Luncurkan / hentikan drone simulasi"><span data-icon="play"></span></button>
-        <button type="button" data-goto="map" aria-label="Buka peta" title="Buka peta drone"><span data-icon="map"></span></button>
-        <button type="button" data-goto="events" aria-label="Buka kejadian" title="Buka linimasa kejadian"><span data-icon="bell"></span></button>
+      <div class="spot__bottom">
+        <div class="spot__actions">
+          <button type="button" id="btn-sim-spot" aria-label="Luncurkan / hentikan drone simulasi" title="Luncurkan / hentikan drone simulasi"><span data-icon="play"></span></button>
+          <button type="button" data-goto="map" aria-label="Buka peta" title="Buka peta drone"><span data-icon="map"></span></button>
+          <button type="button" data-goto="events" aria-label="Buka kejadian" title="Buka linimasa kejadian"><span data-icon="bell"></span></button>
+        </div>
+        <span class="pill pill--light" id="spot-rtt">— ms</span>
       </div>
-      <span class="pill pill--light" id="spot-rtt">— ms</span>
     </div>
 
-    <div class="servers" id="servers"></div>
+    <div class="groups" id="servers"></div>
   </aside>
+</div>
+
+<div class="pop" id="pop" role="dialog" aria-labelledby="pop-title" hidden>
+  <div class="pop__head">
+    <strong id="pop-title"></strong>
+    <button type="button" class="pop__close" id="pop-close" aria-label="Tutup">×</button>
+  </div>
+  <div class="pop__body" id="pop-body"></div>
 </div>
 
 <noscript><p class="noscript">Dashboard ini butuh JavaScript.</p></noscript>

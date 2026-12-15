@@ -189,8 +189,9 @@ selesai satu fase (Claude Code diminta mencatat di sini).
   `performance_schema.replication_group_members` dibaca lewat Router. Daftar server diambil dari inventory,
   jadi web4/db4 otomatis muncul saat scale-out.
 - **Grafik per server aplikasi = bukti load balancing.** Tiap laporan drone mencatat web yang menerimanya. Saat
-  normal ketiga garis berimpit (beban rata, dekat garis putus-putus "bagian adil"); saat web2 mati garis web2
-  turun ke nol dan dua lainnya naik. Ibarat 3 loket: kalau satu tutup, antrean pindah ke dua loket lain.
+  normal ketiga garis berimpit (beban rata, dekat garis putus-putus "bagian adil" di mode Detail); saat web2
+  mati garis web2 turun ke nol dan dua lainnya naik. Ibarat 3 loket: kalau satu tutup, antrean pindah ke dua
+  loket lain.
 - **Linimasa dicatat browser, bukan server.** Browser membandingkan status tiap detik dan mencatat yang berubah
   (VIP pindah, web mati, database utama berganti). Jadi linimasa mulai kosong tiap halaman dibuka.
 - **Simulasi drone dari browser.** Tombol "Luncurkan drone simulasi" membuat 3 drone di browser pengunjung yang
@@ -201,6 +202,21 @@ selesai satu fase (Claude Code diminta mencatat di sini).
   cluster, bukan seluruh database sistem.
 - **Batas yang jujur.** Dashboard tidak bisa melihat Keepalived langsung; yang terlihat hanyalah siapa yang
   memegang VIP. Kalau keepalived lb1 mati tapi HAProxy-nya hidup, lb1 tampil "Siaga / tidak memegang VIP".
+- **Satu layar per menu (versi 2).** Halaman setinggi layar dan tiap menu mengisi sisa ruangnya. Tiap kali data
+  baru masuk, skrip memeriksa apakah isi menu muat. Kalau tidak, teks tambahan disembunyikan dan jarak dirapatkan;
+  daftar panjang (kejadian, data masuk, kartu drone) hanya menampilkan yang muat, terbaru di atas. Ibarat papan
+  pengumuman kecil: yang ditempel cukup judulnya, rinciannya ada di map yang bisa dibuka (klik kartu).
+- **Mode Sederhana / Detail.** Sederhana (bawaan) untuk publik: satu kalimat per kartu. Detail untuk presentasi:
+  ditambah penjelasan dan analogi. Isinya sama, hanya panjang teksnya yang beda. Pilihan disimpan di browser.
+- **Responsif = susunannya berubah, bukan sekadar mengecil.** Layar lebar: 3 kolom. Tablet: kolom server pindah
+  ke menu "Server". HP: menu pindah ke bawah (terjangkau jempol) dan angka pelengkap disembunyikan. Ibarat berita
+  di koran dan di aplikasi HP: beritanya sama, tata letaknya menyesuaikan layar.
+- **"Ketahanan saat ini" = toleransi gagal yang dihitung langsung.** Penjaga pintu dan server aplikasi: jumlah
+  yang hidup − 1 (cukup satu yang hidup). Database: anggota ONLINE − kuorum (setengah anggota + 1), jadi 3 dari 3
+  hidup → kuorum 2 → "tahan 1 mati"; tinggal 2 → "tanpa cadangan". Untuk penjaga pintu yang dihitung HAProxy-nya,
+  karena Keepalived tidak terlihat dari dashboard (lihat poin "Batas yang jujur").
+- **Diuji dengan mesin, bukan dikira-kira.** Browser headless membuka 7 ukuran layar (HP 360 px sampai PC
+  1920 px) × semua menu × 2 mode = 64 tampilan dan mengukur tinggi halaman: semuanya muat tanpa scroll.
 
 ## Mesh & ECMP (P9)
 
