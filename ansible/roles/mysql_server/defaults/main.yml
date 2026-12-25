@@ -1,2 +1,6 @@
 ---
 mysql_innodb_buffer_pool_size: 128M
+# Batas waktu mysqld berhenti (detik) sebelum systemd mengirim SIGKILL. Berhenti normal dengan buffer pool
+# 128M ±7 s, saat ada transaksi yang menunggu sertifikasi (failover) ±60 s. Batas ini untuk kasus mysqld macet
+# (lihat tasks/main.yml), jadi harus di atas kedua angka itu.
+mysql_stop_timeout: 90

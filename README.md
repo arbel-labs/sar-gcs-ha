@@ -17,10 +17,26 @@ dibangun ulang dari nol dengan `vagrant up` + satu playbook Ansible. Gabungan ma
 | Aplikasi | Dashboard GCS + API telemetry drone (`app/`) |
 | Uji | distribusi LB, probe downtime, simulator 3 drone, benchmark `ab` (`tests/`) |
 
-Kode ini adalah **starter**: sudah lengkap untuk semua fase dan sudah diuji di luar VM (syntax-check Ansible,
-validasi config HAProxy/Keepalived, app PHP ke MySQL), tapi belum pernah dijalankan di VM sungguhan.
-Jalankan dan sempurnakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md), dibantu Claude Code
-(konteks project ada di [`CLAUDE.md`](CLAUDE.md)).
+**Status:** Fase 1–8 sudah dijalankan di VM dan lulus; semua bukti ada di [`docs/hasil/`](docs/hasil/). Lab bisa
+dibangun ulang dari nol dengan satu `site.yml` (±14 menit), dan web4/db4 ditambah/dikeluarkan dengan satu perintah.
+Fase 8 menambah `start.sh`/`stop.sh` (lab menyala dari keadaan apa pun dengan satu perintah dan mati tanpa dipaksa),
+jam seragam lewat chrony (selisih ≤ 2 ms), dan pemeriksaan otomatis (`lint.sh` + CI). Pengembangan lanjutan (Fase
+9–16: failover LB lebih cepat, tulis tanpa kehilangan data, backup, keamanan, dashboard offline, monitoring)
+dikerjakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md).
+
+## Hasil utama (matriks Fase 7)
+
+Setiap skenario gangguan diulang 3×, sambil request baca (tiap 0,2 s) dan 3 drone (tulis tiap 1 s) berjalan lewat
+VIP. Rincian: [`docs/hasil/fase7-matriks.md`](docs/hasil/fase7-matriks.md).
+
+| Skenario | Waktu kejadian | Baca gagal | Tulis gagal |
+|---|---|---|---|
+| web2 mati | DOWN di HAProxy 3,7 s | 0 / 203 | 0 / 132 |
+| Keepalived lb1 mati | VIP pindah ke lb2 1,1 s | 3 / 153 | 0 / 105 |
+| HAProxy lb1 mati | VIP pindah ke lb2 5,6 s | 78 / 231 | 54 / 147 |
+| Primary DB mati | primary baru 0,65 s | 0 / 997 | 8 / 585 |
+| lb1 + primary DB mati bersamaan | VIP pindah 1,4 s, layanan tetap jalan | 2 / 990 | 6 / 582 |
+| Tambah web4, lalu db4 | 1 baris inventory + `site.yml` per node | 0 / 2697 | 2 / 1572 (timeout disk laptop) |
 
 ## Prasyarat (laptop Windows)
 
@@ -29,18 +45,47 @@ Jalankan dan sempurnakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md)
 - Python 3 (untuk `tests/probe.py` dan `tests/drone_sim.py`, tanpa pip install)
 - VS Code + ekstensi Claude Code
 - RAM ±6,5 GB khusus VM (lihat "Rencana B" di ROADMAP kalau RAM laptop 8 GB)
+- Ruang disk ±30 GB di drive folder VM, sisakan minimal 10 GB: disk VM terus membesar selama lab dipakai
+  (`start.sh` menolak menyalakan lab kalau sisa ruang < 3 GB)
+
+## Versi yang teruji
+
+Kombinasi yang dipakai saat Fase 1–8 diuji (Desember 2026). Box dikunci di `Vagrantfile` (`BOX_VERSION`);
+paket di VM diambil dari repo Ubuntu 24.04 dan repo resmi MySQL saat provisioning.
+
+| Komponen | Versi | Di mana |
+|---|---|---|
+| VirtualBox / Vagrant | 7.2.22 / 2.4.9 | laptop Windows 10 |
+| Box | `bento/ubuntu-24.04` 202510.26.0 (Ubuntu 24.04.3 LTS, kernel 6.8.0-86) | semua VM |
+| Ansible | core 2.16.3 (paket Ubuntu) | ctrl |
+| HAProxy / Keepalived | 2.8.30 / 2.2.8 | lb1, lb2 |
+| Apache / PHP | 2.4.58 / 8.3.6 | web1–web4 |
+| MySQL Server | 8.4.13 (repo `mysql-8.4-lts`) | db1–db4 |
+| MySQL Router / Shell | 8.4.10 (repo `mysql-tools`) | web / ctrl |
+| chrony | 4.5 | semua VM |
+
+Router dan Shell 8.4.10 adalah versi terbaru di repo `mysql-tools` saat diuji, sedikit di bawah server
+(8.4.13, seri 8.4 LTS yang sama). Kombinasi ini lulus semua uji; kalau repo merilis Router/Shell yang lebih baru,
+naikkan juga.
 
 ## Mulai cepat
 
-```bash
-git init && git add . && git commit -m "starter lab HA"
+Pertama kali (lab baru):
 
+```bash
 vagrant up ctrl          # ctrl duluan: install Ansible, buat SSH key + vault di .lab/
 vagrant up               # node lain (pertama kali lama karena unduh box)
 
 ./scripts/ctrl.sh ansible all -m ping
-./scripts/ctrl.sh ansible-playbook playbooks/site.yml          # semua fase sekaligus
+./scripts/ctrl.sh ansible-playbook playbooks/site.yml          # semua fase sekaligus (±14 menit)
 ./scripts/ctrl.sh ansible-playbook playbooks/status.yml        # VIP, backend HAProxy, cluster
+```
+
+Sehari-hari (lab sudah pernah dibangun):
+
+```bash
+./scripts/start.sh       # cek disk → VM inti → Ansible siap → cluster DB dipulihkan → status (dari keadaan apa pun)
+./scripts/stop.sh        # matikan semua VM dengan bersih (menolak kalau web4/db4 belum di-scale-in)
 ```
 
 Lalu buka:
@@ -77,12 +122,22 @@ python tests/drone_sim.py --csv docs/hasil/fase4-x.csv   # 3 drone kirim telemet
 ## Setelah laptop dimatikan / `vagrant halt`
 
 ```bash
-vagrant up
-./scripts/ctrl.sh ansible-playbook playbooks/db-recover.yml
+./scripts/start.sh
 ```
 
 Semua node DB sempat mati bersamaan, jadi InnoDB Cluster perlu dihidupkan lagi
-(`dba.rebootClusterFromCompleteOutage`). Playbook itu juga mengembalikan node yang tertinggal.
+(`dba.rebootClusterFromCompleteOutage`). `start.sh` menjalankan `playbooks/db-recover.yml` untuk itu; playbook
+yang sama juga mengembalikan node yang tertinggal, dan aman dijalankan walau cluster sudah ONLINE.
+
+## Pemeriksaan otomatis (CI)
+
+`scripts/lint.sh` memeriksa YAML, Ansible (syntax-check + ansible-lint), PHP, shell, Python, JavaScript, dan
+config HAProxy/Keepalived hasil template. Skrip yang sama dijalankan GitHub Actions di setiap push
+(`.github/workflows/ci.yml`).
+
+```bash
+./scripts/ctrl.sh bash /vagrant/scripts/lint.sh
+```
 
 ## Demo scale-out (Fase 5)
 
@@ -136,15 +191,23 @@ SSH key ctrl ada di `.lab/` yang **tidak ikut git**. Melihat isi vault:
 | Tombol uji ditolak ("... masih mati") | sengaja: paling banyak satu server mati per lapisan. Klik *Pulihkan semua* dulu |
 | VIP tidak pindah saat HAProxy lb1 dimatikan | cek `keepalived_check_weight` (harus membuat 150 + weight < 100) |
 | File skrip error `$'\r'` | file tersimpan CRLF; ubah ke LF di VS Code (pojok kanan bawah) |
+| VM berstatus *paused* sendiri, `start.sh` menolak karena ruang disk | drive folder VM penuh (disk VM terus membesar). Kosongkan ruang, lalu `"$VBOX_MSI_INSTALL_PATH/VBoxManage.exe" controlvm jarkom-<vm> resume` |
+| Node hidup tapi tidak terjangkau lewat jaringan lab; konsol VM penuh `e1000 ... Detected Tx Unit Hang` | kartu eth1 macet: `vagrant ssh <vm> -c "sudo ip link set eth1 down; sleep 1; sudo ip link set eth1 up"` (`start.sh` melakukannya otomatis saat menyalakan lab) |
+| `db-recover.yml` berhenti dengan `[FATAL] quorum hilang` | mayoritas anggota sempat hilang (mis. 2 VM DB dijeda) sehingga grup membeku. `STOP GROUP_REPLICATION;` di node yang masih ONLINE; restart mysql di node yang macet (kalau `systemctl restart mysql` menggantung: `sudo systemctl kill -s KILL mysql; sudo systemctl start mysql`); lalu jalankan `db-recover.yml` lagi |
+| Task AdminAPI gagal `rc=124` | skrip mysqlsh melewati batas waktu (`innodb_cluster_timeout`), biasanya karena server DB macet; lihat baris di atas |
+| `db-recover.yml` berhenti dengan `[FATAL] ... GTID antar node DB tidak cocok` | data antar node tidak bisa lagi disamakan otomatis, mis. binlog satu node rusak setelah disk laptop penuh (kejadian nyata: `docs/hasil/fase8-fondasi.md`). Pilih node yang datanya dipercaya: disknya tidak pernah error (tidak ada `VERR_DISK_FULL` di `VBox.log` VM itu) dan isi tabel `gcs`-nya lengkap (`CHECKSUM TABLE`). Lalu `db-recover.yml -e db_recover_primary=db3 -e db_recover_reclone=db1,db2`: cluster dinyalakan dari db3, transaksi yang tidak ada di db3 dibuang, db1 dan db2 diisi ulang lewat clone |
+| `vagrant halt` / `stop.sh` memaksa mati VM ("Forcing shutdown") | `vagrant ssh <vm> -c "findmnt /vagrant"` harus satu baris. Dua baris = /vagrant ter-mount dua lapis karena masih tercatat di `/etc/fstab` (VM yang dibuat dengan Vagrantfile lama). `vagrant up` dengan Vagrantfile sekarang menghapus baris itu, jadi boot berikutnya bersih; untuk sekarang, `sudo umount /vagrant` sekali sebelum halt (melepas lapisan atas). Penjelasan: `docs/hasil/fase8-fondasi.md` |
+| `vagrant up` gagal: `The forwarded port to 22xx is already in use` | port SSH tiap VM tetap: 2200 + oktet terakhir IP (ctrl 2240, lb1 2211, web1 2221, db1 2231). Port itu sedang dipakai program lain: cari dengan `netstat -ano \| findstr :2211`, tutup programnya, ulangi. Jangan kembalikan port otomatis: VM *saved* gagal di-resume kalau portnya diambil VM lain |
 
 ## Struktur
 
 ```
 Vagrantfile            semua VM (ctrl paling atas)
-scripts/               provisioning Vagrant + ctrl.sh (jalankan perintah di ctrl)
+scripts/               provisioning Vagrant, ctrl.sh (jalankan perintah di ctrl), start.sh / stop.sh, lint.sh
+.github/workflows/     CI: scripts/lint.sh di setiap push
 ansible/               ansible.cfg, inventory + group_vars, roles, playbooks
 app/                   PHP: dashboard (index + assets/), health, whoami, API telemetry & status
-tests/                 uji distribusi, probe downtime, simulator drone, benchmark
+tests/                 uji distribusi, probe downtime, simulator drone, benchmark, matriks, selisih jam (jam.sh)
 edge-mesh/             Fase 6: skrip manual mesh fisik (versi VM otomatis: role edge_mesh)
 docs/                  ROADMAP, catatan analisis, topologi, hasil uji
 ```

@@ -1,0 +1,25 @@
+---
+# Dipakai scripts/lint.sh (lokal dan CI), bukan untuk lab: render template HAProxy + Keepalived dari
+# inventory ke folder sementara, supaya bisa divalidasi dengan haproxy -c dan keepalived -t tanpa VM.
+# Dijalankan lint.sh dengan inventory salinan (tanpa vault) dan -e out_dir=... lab_interface=...
+- name: Render config load balancer untuk divalidasi
+  hosts: loadbalancers
+  connection: local
+  gather_facts: false
+  vars:
+    # Default role haproxy (playbook ini tidak menjalankan role-nya).
+    haproxy_exclude_backends: []
+  tasks:
+    - name: Render haproxy.cfg
+      ansible.builtin.template:
+        src: ../roles/haproxy/templates/haproxy.cfg.j2
+        dest: "{{ out_dir }}/haproxy-{{ inventory_hostname }}.cfg"
+        mode: "0644"
+      delegate_to: localhost
+
+    - name: Render keepalived.conf
+      ansible.builtin.template:
+        src: ../roles/keepalived/templates/keepalived.conf.j2
+        dest: "{{ out_dir }}/keepalived-{{ inventory_hostname }}.conf"
+        mode: "0644"
+      delegate_to: localhost

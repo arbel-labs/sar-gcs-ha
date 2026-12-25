@@ -1,4 +1,9 @@
 ---
+# Urutan handler mengikuti urutan di file ini: reload systemd dulu, baru restart mysql.
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+
 - name: Restart mysql
   ansible.builtin.systemd:
     name: mysql

@@ -1,7 +1,7 @@
 ---
 - name: Ambil status InnoDB Cluster
   ansible.builtin.command:
-    argv: [mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/status.js"]
+    argv: [timeout, "{{ innodb_cluster_status_timeout }}", mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/status.js"]
   environment: "{{ innodb_cluster_env }}"
   register: ic_status
   changed_when: false

@@ -2,6 +2,8 @@
 // - Node di inventory yang belum tercatat di cluster -> cluster.addInstance() dengan clone
 //   (data disalin utuh dari anggota lain, node baru restart sekali).
 // - Node yang tercatat tapi sedang tidak ONLINE (mis. habis reboot) -> cluster.rejoinInstance().
+// - Node di JL_RECLONE yang tidak ONLINE (db-recover.yml -e db_recover_reclone=...) -> removeInstance (force), lalu
+//   addInstance dengan clone: data lama node itu dibuang dan disalin ulang dari anggota yang ONLINE.
 // Status dibaca lewat SQL (metadata + performance_schema) supaya tidak bergantung format cluster.status().
 // Penanda output: [OK] [CHANGED] [INFO] [WARN] [FATAL].
 
@@ -34,13 +36,21 @@ function rowsOf(sess, sql) {
 
 // Kondisi satu node: bisa dihubungi? state Group Replication? pernah jadi anggota cluster?
 function probe(host) {
-  var info = { host: host, reachable: false, state: null, hasMetadata: false, error: null };
+  var info = { host: host, reachable: false, state: null, quorum: false, viewOnline: 0, viewTotal: 0,
+               hasMetadata: false, error: null };
   var sess = null;
   try {
     sess = mysql.getClassicSession(conn(host));
     info.reachable = true;
     var st = rowsOf(sess, 'SELECT MEMBER_STATE FROM performance_schema.replication_group_members WHERE MEMBER_ID = @@server_uuid');
     info.state = st.length ? String(st[0][0]) : null;
+    // Quorum menurut member ini: lebih dari separuh anggota di view-nya ONLINE. Member di sisi minoritas
+    // (partisi jaringan, atau 2 dari 3 VM DB sempat dijeda) tetap melaporkan dirinya ONLINE, tapi grupnya
+    // membeku: semua tulis diblokir dan operasi AdminAPI gagal atau menggantung.
+    var v = rowsOf(sess, "SELECT COALESCE(SUM(MEMBER_STATE = 'ONLINE'), 0), COUNT(*) FROM performance_schema.replication_group_members");
+    info.viewOnline = Number(v[0][0]);
+    info.viewTotal = Number(v[0][1]);
+    info.quorum = info.state === 'ONLINE' && info.viewOnline * 2 > info.viewTotal;
     var md = rowsOf(sess, "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = 'mysql_innodb_cluster_metadata'");
     info.hasMetadata = Number(md[0][0]) > 0;
   } catch (e) {
@@ -69,10 +79,13 @@ function firstMatching(list, pred) {
 }
 // ---- akhir helper ----
 
+// Pemulihan manual: IP node yang datanya tidak dipakai lagi dan harus diisi ulang lewat clone.
+var RECLONE = (os.getenv('JL_RECLONE') || '').split(',').filter(function (h) { return h; });
+
 var probes = probeAll();
-var online = firstMatching(probes, function (x) { return x.reachable && x.state === 'ONLINE'; });
+var online = firstMatching(probes, function (x) { return x.quorum; });
 if (!online) {
-  die('tidak ada member ONLINE. Jalankan ensure_cluster dulu (atau playbooks/db-recover.yml)');
+  die('tidak ada member ONLINE yang punya quorum. Jalankan ensure_cluster dulu (atau playbooks/db-recover.yml)');
 }
 
 var sess = shell.connect(conn(online.host));
@@ -96,8 +109,21 @@ for (var k = 0; k < probes.length; k++) {
   var p = probes[k];
   var host = p.host;
   var g = groupState[host];
+  var active = g && (g.state === 'ONLINE' || g.state === 'RECOVERING');
 
-  if (!inMetadata[host + ':3306']) {
+  if (RECLONE.indexOf(host) >= 0 && !active) {
+    if (!p.reachable) {
+      println('[WARN] ' + host + ' mau diisi ulang (db_recover_reclone) tapi tidak bisa dihubungi, dilewati');
+      continue;
+    }
+    if (inMetadata[host + ':3306']) {
+      println('[INFO] ' + host + ': removeInstance (force) sebelum diisi ulang');
+      cluster.removeInstance(host + ':3306', { force: true });
+    }
+    println('[INFO] mengisi ulang ' + host + ' dengan clone (data lama diganti, node restart sekali)...');
+    cluster.addInstance(conn(host), { recoveryMethod: 'clone' });
+    println('[CHANGED] ' + host + ' diisi ulang lewat clone dan masuk cluster lagi');
+  } else if (!inMetadata[host + ':3306']) {
     if (!p.reachable) {
       println('[WARN] ' + host + ' belum bisa dihubungi, dilewati (' + p.error + ')');
       continue;
@@ -105,7 +131,7 @@ for (var k = 0; k < probes.length; k++) {
     println('[INFO] menambahkan ' + host + ' dengan recoveryMethod clone (node akan restart sekali)...');
     cluster.addInstance(conn(host), { recoveryMethod: 'clone' });
     println('[CHANGED] ' + host + ' masuk cluster');
-  } else if (g && (g.state === 'ONLINE' || g.state === 'RECOVERING')) {
+  } else if (active) {
     println('[OK] ' + host + ' ' + g.state + ' (' + g.role + ')');
   } else if (!p.reachable) {
     println('[WARN] ' + host + ' tercatat di cluster tapi masih mati');
@@ -115,6 +141,10 @@ for (var k = 0; k < probes.length; k++) {
       println('[CHANGED] ' + host + ' rejoin ke cluster');
     } catch (e) {
       println('[WARN] rejoin ' + host + ' gagal: ' + e.message);
+      if (/GTID|errant/i.test(e.message)) {
+        println('[WARN] data ' + host + ' tidak cocok dengan cluster; isi ulang lewat clone: ' +
+                'playbooks/db-recover.yml -e db_recover_reclone=<nama node> (README, bagian "Kalau ada masalah")');
+      }
     }
   }
 }

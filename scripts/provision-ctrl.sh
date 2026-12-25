@@ -3,7 +3,7 @@
 # Aman dijalankan ulang: `vagrant provision ctrl`.
 #
 # Yang dikerjakan:
-#   1. Install Ansible + alat uji (ab, iperf3, jq).
+#   1. Install Ansible + alat uji (ab, iperf3, jq, clockdiff) + alat pemeriksa untuk scripts/lint.sh.
 #   2. SSH key lab (ed25519). Disalin ke .lab/ supaya tetap sama walau ctrl dibuat ulang;
 #      node lain mengambil public key-nya lewat scripts/provision-node.sh.
 #   3. Password vault (.lab/vault_pass) + vault.yml terenkripsi berisi password acak.
@@ -25,9 +25,10 @@ randstr() {
 
 mkdir -p "$LAB_DIR"
 
-log "install Ansible + alat uji..."
+log "install Ansible + alat uji + alat pemeriksa (lint)..."
 apt-get update -qq
-apt-get install -y -qq ansible apache2-utils iperf3 curl jq python3 >/dev/null
+apt-get install -y -qq ansible apache2-utils iperf3 curl jq python3 iputils-clockdiff >/dev/null
+apt-get install -y -qq yamllint ansible-lint shellcheck php-cli >/dev/null
 
 log "SSH key lab..."
 install -d -o vagrant -g vagrant -m 700 "$SSH_DIR"

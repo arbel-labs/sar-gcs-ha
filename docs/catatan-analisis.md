@@ -331,7 +331,116 @@ Angka lengkap: `docs/hasil/fase7-matriks.md` (dibuat `tests/matriks.py`, data me
   `uji_api_exclude_nodes` (pola yang sama dengan `haproxy_exclude_backends`) diisi `remove_nodes`. Pelajaran:
   setiap template yang membaca `groups[...]` ikut terdampak saat node dikeluarkan.
 
+## Fondasi dan jaring pengaman (Fase 8)
+
+Bukti dan angka: `docs/hasil/fase8-fondasi.md`.
+
+- **Satu perintah untuk menyalakan dan mematikan lab.** `scripts/start.sh` menjalankan urutan yang dulu
+  dikerjakan manual: cek ruang disk → `vagrant up` VM inti → tunggu semua node bisa dihubungi Ansible →
+  nyalakan layanan yang tertinggal mati (`services.yml`) → pulihkan cluster DB (`db-recover.yml`) → status.
+  Hasilnya dinilai: `[SIAP]` hanya kalau VIP di lb1, 3 web UP, 3 DB ONLINE, dan jam semua node sinkron; kalau
+  tidak, `[PERHATIAN]` beserta bagian yang kurang. `scripts/stop.sh` menolak mematikan lab selama web4/db4 masih
+  aktif di inventory (keluarkan dulu dengan scale-in), lalu `vagrant halt`. Analogi: checklist pilot sebelum
+  terbang, urutannya selalu sama dan tidak ada langkah yang terlewat karena lupa.
+- **Uji pertama `start.sh` menemukan dua masalah.** (1) VM yang dilanjutkan dari keadaan *saved* tidak bisa
+  di-ping lewat jaringan lab karena kartu jaringan emulasi Intel e1000 macet ("Detected Tx Unit Hang" di konsol).
+  `start.sh` sekarang me-reset kartu `eth1` lewat `vagrant ssh` (jalur NAT yang masih hidup) kalau ada node yang
+  tidak terjangkau. (2) Versi awal mencetak `[SIAP]` padahal web2 DOWN dan db1 tidak di grup, karena layanan yang
+  dimatikan tombol "Uji failover" tetap mati setelah VM menyala lagi. Karena itu ditambahkan `services.yml` dan
+  penilaian akhir. Pelajaran: skrip "siap" harus memeriksa hasilnya, bukan sekadar selesai tanpa error.
+- **Cek ruang disk sebelum menyalakan.** Disk VM (*linked clone*) terus membesar selama lab dipakai (±28 GB untuk
+  12 VM). Saat disk laptop penuh, VirtualBox menjeda (*pause*) VM yang sedang menulis, sehingga beberapa VM beku
+  bersamaan. Setelah dilanjutkan, jaringan dan cluster DB bisa kacau (terjadi di Fase 8, lihat poin quorum).
+  `start.sh` menolak menyalakan lab kalau sisa ruang < 3 GB dan memberi peringatan di bawah 10 GB. Analogi: cek
+  bensin sebelum berangkat, bukan saat mobil mogok di tengah tol.
+- **Jam: chrony, dengan ctrl sebagai server NTP lab.** Sebelumnya jam VM hanya disamakan VirtualBox Guest
+  Additions, dan selisih antar node sampai ±1,7 s. Sekarang ctrl mengambil waktu dari internet (pool NTP Ubuntu)
+  dan node lain menyamakan diri ke ctrl. Kalau internet putus, ctrl tetap jadi patokan (`local stratum 10`), jadi
+  node tetap seragam satu sama lain. Sinkron jam Guest Additions dimatikan (`GetHostTimeDisabled`) supaya tidak ada
+  dua pengatur jam yang saling mengoreksi. `makestep 1 -1` membolehkan jam dilompatkan kalau selisihnya > 1 s. Ini
+  penting untuk VM yang dilanjutkan dari keadaan *saved*, karena jamnya tertinggal sejak di-save. Hasil setelah
+  boot dingin: semua node mengikuti ctrl, selisih terbesar terhadap ctrl 2 ms (`tests/jam.sh`).
+  Analogi: satu jam dinding di aula yang dicocokkan semua orang, bukan tiap orang memakai jam tangannya sendiri.
+- **`[SIAP]` sempat keluar saat jam satu node masih meleset 2 menit.** Uji `start.sh` dari keadaan campur: lb1 dan
+  web1 di-resume dengan jam tertinggal ±2–3 menit. chrony memang melompatkannya, tetapi baru setelah cukup sampel
+  dari ctrl, ±100 s setelah resume atau setelah kartu `eth1` yang macet di-reset. Akibatnya `[SIAP]` keluar 35 s
+  sebelum jam lb1 benar. Data telemetry aman karena cap waktunya diambil dari jam DB PRIMARY, tetapi skrip "siap"
+  tidak boleh mengklaim sesuatu yang belum diperiksa. Sekarang `start.sh` meminta chrony menanyai ctrl saat itu juga
+  (`chronyc burst`), dan `[SIAP]` baru keluar setelah `chronyc waitsync` memastikan semua node tersinkron dengan sisa
+  koreksi < 10 ms. ctrl tidak ikut diperiksa: saat internet putus ia memakai jamnya sendiri, dan `waitsync` selalu
+  menganggap jam lokal "belum sinkron". Uji ulang: jam web1 (kartunya macet) benar 25 s sebelum `[SIAP]`. Analogi:
+  sebelum rapat dimulai, moderator memastikan semua jam peserta sudah dicocokkan, bukan hanya menyuruh mencocokkan.
+- **Halt dipaksa mati: /vagrant ter-mount dua lapis.** `vagrant halt` menunggu 60 s lalu memaksa mati VM ("Forcing
+  shutdown"). Ini terjadi sejak Fase 4 (17 Desember: 6 dari 9 VM). Selama shutdown, daftar job systemd ditulis ke file
+  tiap 2 detik, jadi tetap terbaca walau VM dimatikan paksa. Saat macet selalu ada satu job stop yang menunggu
+  selamanya padahal tidak ada lagi yang menghalanginya: di lb2 `remote-fs-pre.target`, di ctrl
+  `network-online.target`. Keduanya diurutkan sebelum `vagrant.mount` (folder /vagrant). Penyebabnya: Vagrant menulis
+  /vagrant ke `/etc/fstab`, jadi saat boot systemd me-mount-nya, lalu `vagrant up` me-mount sekali lagi di atasnya.
+  Saat shutdown lapisan atas dilepas duluan. Lapisan sisanya terlihat tanpa opsi `_netdev` (penanda mount jaringan),
+  jadi systemd menganggapnya mount lokal dan menulis ulang daftar urutan `vagrant.mount` di tengah job stop. Target
+  yang sedang menunggu ikut terhapus dari daftar. Saat /vagrant selesai dilepas, systemd hanya membangunkan unit di
+  daftar yang baru, jadi target tadi menunggu terus. Bukti: melepas lapisan atas dengan tangan mengubah
+  `After=network-online.target remote-fs-pre.target ...` menjadi `After=local-fs-pre.target ...`, dan itu terjadi di
+  9 VM. Perbaikan cukup satu baris di Vagrantfile, `config.vm.allow_fstab_modification = false`, sehingga /vagrant
+  hanya di-mount sekali oleh Vagrant. Hasil: 48 dari 48 halt bersih (4 kali `stop.sh` seluruh lab dan 2 kali halt
+  6 VM, 5–18 s per VM); `stop.sh` selesai dalam 97–128 s, sebelumnya 363 s dengan 4 VM dipaksa mati. Analogi:
+  petugas loket punya daftar orang yang harus dipanggil setelah ia selesai. Di tengah pekerjaan daftarnya ditulis
+  ulang dan dua nama hilang. Saat selesai ia memanggil sesuai daftar baru, sedangkan dua orang tadi menunggu terus
+  sampai satpam (Vagrant, 60 s) menutup gedung.
+- **Dua dugaan salah, dan itu dicatat.** (1) Guest Additions (`vboxadd stop`) melepas semua mount vboxsf sendiri, di
+  luar kendali systemd. Urutannya diperbaiki dengan drop-in `Before=vagrant.mount`; log membuktikan urutan baru benar,
+  tetapi halt tetap dipaksa 4 dari 4 kali, jadi dibatalkan. (2) iSCSI: `remote-fs-pre.target` aktif hanya karena
+  `open-iscsi.service` memintanya saat boot. Setelah iSCSI dimatikan lb2 bersih 5 kali berturut-turut, tetapi
+  `stop.sh` seluruh lab masih memaksa 4 dari 9 VM, dan ctrl macet 2 dari 2 kali di `network-online.target`. Jadi
+  iSCSI hanya salah satu "korban", bukan penyebab; perubahan itu juga dibatalkan dan iSCSI kembali ke bawaan Ubuntu.
+  Debug penuh systemd juga menyesatkan: dengan log sebanyak itu shutdown jadi lambat dan masalahnya hilang (ciri
+  *race condition*), karena itu dipakai cara ringan (hanya daftar job). Pelajaran: lulus di satu VM belum berarti
+  lulus di seluruh lab.
+- **Quorum hilang dan Group Replication macet.** Ini insiden nyata saat disk penuh: db1 dan db2 dijeda VirtualBox,
+  db3 kehilangan jaringan (e1000 macet), dan setelah dilanjutkan db2 tidak lagi melihat mayoritas. Anggota tanpa
+  mayoritas tidak boleh menyetujui tulis (aturan quorum). db3 bahkan tidak menjawab `SELECT 1`, dan
+  `systemctl restart mysql` ikut menggantung karena bawaan paket MySQL adalah `TimeoutSec=0` (menunggu tanpa batas).
+  Pemulihan manual: `STOP GROUP_REPLICATION` di db2, matikan paksa mysqld db3 (`systemctl kill -s KILL mysql`), lalu
+  `db-recover.yml` menyalakan cluster dari nol (`rebootClusterFromCompleteOutage`). Analogi: rapat yang tidak
+  memenuhi kuorum tidak boleh mengambil keputusan; kalau pesertanya juga tidak bisa ditanya, rapat dibubarkan lalu
+  dimulai ulang.
+- **Jaring pengaman dari insiden itu.** (1) Skrip AdminAPI memeriksa quorum dari sudut pandang tiap node (lebih
+  dari separuh anggota di view-nya ONLINE). Kalau quorum hilang, skrip berhenti dengan `[FATAL] quorum hilang`
+  beserta langkah pemulihan, bukan menunggu tanpa akhir. (2) Setiap panggilan `mysqlsh` dibungkus `timeout` (900 s,
+  status 60 s), jadi playbook gagal dengan `rc=124` alih-alih menggantung. (3) `TimeoutStopSec=90` untuk mysql.
+  Berhenti normal butuh ±7 s (±60 s kalau ada transaksi yang menunggu sertifikasi). Kalau lebih dari 90 s, mysqld
+  dimatikan paksa dan InnoDB memulihkan diri saat start berikutnya; data yang sudah commit aman. Analogi: alarm
+  dapur, kalau masakan belum matang setelah batas waktu ada yang turun tangan, bukan ditunggu semalaman.
+- **Disk penuh juga merusak binlog db1, dan baru ketahuan dua jam kemudian.** Saat disk laptop penuh, VirtualBox tidak
+  hanya menjeda VM. Tulisan yang sudah dikonfirmasi ke VM gagal disimpan ke file disk (`BLKCACHE_IOERR ...
+  VERR_DISK_FULL` di `VBox.log` db1, pukul 00:09). Akibatnya baru terlihat saat semua VM DB dimatikan lalu dinyalakan
+  lagi: binlog db1 rusak di satu titik ("Could not read entry at offset 14910645"), jadi 2.131 transaksi sesudahnya
+  tidak bisa dibaca dari binlog. db1 tetap tercatat paling baru, tetapi db2/db3 tidak bisa mengejar darinya, sehingga
+  AdminAPI menolak menyalakan cluster ("incompatible GTID set"). Data aplikasi aman: tabel `gcs` sama persis di tiga
+  node (21.101 baris telemetry); yang berbeda hanya 12 transaksi *check-in* MySQL Router. Kerusakan ini ketahuan
+  karena binlog memakai checksum (CRC32, bawaan MySQL). Pemulihan: cluster dinyalakan dari node yang disknya tidak
+  pernah error (db3), lalu db1 dan db2 diisi ulang lewat clone (data lama dibuang, disalin utuh dari db3). Langkah
+  itu sekarang opsi `db-recover.yml` (`-e db_recover_primary=db3 -e db_recover_reclone=db1,db2`). Hasilnya: selesai
+  dalam 53 s, `gcs` tetap sama persis di tiga node, `gtid_executed` sama, dan binlog yang rusak ikut hilang (db1
+  mulai dengan binlog baru). Memilih node mana yang dipercaya tetap keputusan operator, karena ada transaksi yang
+  dibuang. Tanpa opsi itu, `db-recover.yml` berhenti dengan `[FATAL]` yang menuliskan perintahnya. Analogi: buku
+  catatan yang satu halamannya basah. Halaman itu tidak terbaca, dan teman yang mau menyalin dari buku itu macet di
+  sana. Buku itu tidak dipakai lagi; isinya disalin ulang dari buku teman yang utuh.
+- **Lint + CI.** `scripts/lint.sh` memeriksa YAML, aturan Ansible (ansible-lint), sintaks playbook, PHP, skrip
+  shell, dan Python dalam beberapa menit di ctrl. GitHub Actions menjalankan hal yang sama setiap push. Salah ketik
+  ketahuan sebelum menyentuh VM. Analogi: pemeriksa ejaan sebelum surat dikirim.
+- **Kunci versi.** `box_version` di Vagrantfile dan tabel "Versi yang teruji" di README membuat lab yang dibangun
+  ulang bulan depan memakai bahan yang sama. Router/Shell 8.4.10 sedikit di bawah server 8.4.13 karena repo
+  `mysql-tools` belum punya versi yang lebih baru; kombinasi ini lulus semua uji.
+
 ## Ide pengembangan (kalau ada waktu)
+
+Ide yang sudah dijadwalkan ada di `docs/ROADMAP.md` (Fase 9–14). Sisanya:
+
+- Kartu jaringan virtio, bukan e1000 emulasi, supaya tidak ada lagi "Tx Unit Hang" setelah VM di-resume. Perlu
+  `default_nic_type` untuk semua kartu dan uji ulang urutan nama interface (`eth0` NAT, `eth1` lab).
+
+Ide lama (sudah masuk ROADMAP):
 
 - `consistency: BEFORE_ON_PRIMARY_FAILOVER` di InnoDB Cluster supaya primary baru tidak melayani data basi.
 - Firewall (ufw) dengan aturan eksplisit: VRRP (protokol 112) antar LB, 3306/33061 antar DB, 80 dari VIP.
@@ -339,10 +448,5 @@ Angka lengkap: `docs/hasil/fase7-matriks.md` (dibuat `tests/matriks.py`, data me
 - Mempercepat failover saat HAProxy mati (sekarang 5 s): `interval 1` di `chk_haproxy` (deteksi ±1–2 s), atau
   track script tanpa weight sehingga lb1 masuk FAULT dan langsung melepas VIP seperti skenario keepalived mati
   (±1 s). Konsekuensinya: tidak lagi memperagakan hitungan priority 150 − 60 = 90 dari modul P10.
-- `vagrant halt` memaksa mati VM 1 GB (db1–3, ctrl) setelah 60 s, padahal MySQL sudah berhenti bersih ±7 s.
-  Bisa dinaikkan dengan `config.vm.graceful_halt_timeout` di Vagrantfile; penyebab lambatnya tahap power off
-  belum diketahui (terjadi setelah journal berhenti mencatat).
-- Sinkronisasi jam dengan NTP (chrony/timesyncd) di role common. Sekarang jam VM hanya disamakan VirtualBox
-  Guest Additions, sehingga timestamp antar node bisa selisih ±1 s dan pengukuran lintas node hanya perkiraan.
 - Mengurangi tulis gagal saat pindah primary: aplikasi mengirim ulang otomatis (retry) sekali bila menerima error
   `read-only` / `gone away`, atau menurunkan TTL metadata Router.

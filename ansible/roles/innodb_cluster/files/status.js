@@ -26,13 +26,21 @@ function rowsOf(sess, sql) {
 
 // Kondisi satu node: bisa dihubungi? state Group Replication? pernah jadi anggota cluster?
 function probe(host) {
-  var info = { host: host, reachable: false, state: null, hasMetadata: false, error: null };
+  var info = { host: host, reachable: false, state: null, quorum: false, viewOnline: 0, viewTotal: 0,
+               hasMetadata: false, error: null };
   var sess = null;
   try {
     sess = mysql.getClassicSession(conn(host));
     info.reachable = true;
     var st = rowsOf(sess, 'SELECT MEMBER_STATE FROM performance_schema.replication_group_members WHERE MEMBER_ID = @@server_uuid');
     info.state = st.length ? String(st[0][0]) : null;
+    // Quorum menurut member ini: lebih dari separuh anggota di view-nya ONLINE. Member di sisi minoritas
+    // (partisi jaringan, atau 2 dari 3 VM DB sempat dijeda) tetap melaporkan dirinya ONLINE, tapi grupnya
+    // membeku: semua tulis diblokir dan operasi AdminAPI gagal atau menggantung.
+    var v = rowsOf(sess, "SELECT COALESCE(SUM(MEMBER_STATE = 'ONLINE'), 0), COUNT(*) FROM performance_schema.replication_group_members");
+    info.viewOnline = Number(v[0][0]);
+    info.viewTotal = Number(v[0][1]);
+    info.quorum = info.state === 'ONLINE' && info.viewOnline * 2 > info.viewTotal;
     var md = rowsOf(sess, "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = 'mysql_innodb_cluster_metadata'");
     info.hasMetadata = Number(md[0][0]) > 0;
   } catch (e) {
@@ -68,7 +76,10 @@ function pad(s, n) {
 }
 
 var probes = probeAll();
-var online = firstMatching(probes, function (x) { return x.reachable && x.state === 'ONLINE'; });
+// Utamakan member yang punya quorum (saat partisi, view sisi mayoritaslah yang benar);
+// kalau tidak ada, tetap tampilkan view member ONLINE lain dengan peringatan.
+var online = firstMatching(probes, function (x) { return x.quorum; }) ||
+             firstMatching(probes, function (x) { return x.reachable && x.state === 'ONLINE'; });
 
 if (!online) {
   println('[STATUS] tidak ada member ONLINE — kalau semua VM DB pernah mati, jalankan playbooks/db-recover.yml');
@@ -102,4 +113,8 @@ if (!online) {
   var majority = Math.floor(total / 2) + 1;
   println('[STATUS] ONLINE ' + onlineCount + ' dari ' + total + ' anggota; quorum butuh minimal ' + majority +
           ' ONLINE (toleransi gagal: ' + (total - majority) + ' node)');
+  if (!online.quorum) {
+    println('[STATUS] PERINGATAN: quorum hilang (menurut ' + online.host + ' hanya ' + online.viewOnline + ' dari ' +
+            online.viewTotal + ' anggota grupnya ONLINE): semua tulis diblokir. Lihat README, "Kalau ada masalah"');
+  }
 }

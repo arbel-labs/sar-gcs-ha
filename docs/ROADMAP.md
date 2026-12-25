@@ -1,7 +1,7 @@
 # Roadmap — HA GCS Backend (Jarkom Lanjut)
 
-Draft v2 · 14 Des 2026 · kode starter sudah ada untuk semua fase, tinggal dijalankan dan diverifikasi
-bersama Claude Code di VS Code.
+v4 · 26 Des 2026 · Fase 1–8 selesai dan lulus (bukti di `docs/hasil/`). Fase 9–16 = pengembangan lanjutan:
+memperbaiki kelemahan yang terukur di matriks Fase 7, lalu backup, keamanan, dashboard, dan monitoring.
 
 Aturan main: satu fase dianggap selesai kalau semua **Cek lulus** terpenuhi, buktinya disimpan di
 `docs/hasil/`, lalu di-commit. Jangan lompat fase, karena tiap fase berdiri di atas fase sebelumnya.
@@ -25,6 +25,18 @@ Ansible dari VM ctrl. Menambah web4 / db4 = buka komentar 1 baris inventory + 1 
 | 5 | Integrasi & scale-out satu perintah | `playbooks/site.yml`, inventory | 1–2 hari |
 | 6 | (Opsional) Edge: mesh batman-adv + ECMP | `edge-mesh/` | 1–2 hari |
 | 7 | Uji skenario, ukur, laporan, video | `docs/` | 2–3 hari |
+| 8 | Fondasi: start/stop, jam (chrony), halt bersih, kunci versi, CI | `scripts/`, role `common`, `.github/` | 1 sesi |
+| 9 | Failover LB lebih cepat + uji kegagalan keras LB | role `keepalived`, `tests/matriks.py` | 1–2 sesi |
+| 10 | Tulis tanpa kehilangan data + partisi DB | `app/api/`, `app_schema.js`, `tests/` | 2 sesi |
+| 11 | Backup, restore, umur data | role baru `backup` (ctrl) | 1–2 sesi |
+| 12 | Keamanan: firewall, token drone, HTTPS | role baru `firewall`, `haproxy`, `app/` | 2 sesi |
+| 13 | Dashboard GCS: peta offline, peringatan, performa | `app/` | 2 sesi |
+| 14 | (Opsional) Monitoring + log terpusat | role baru di ctrl | 1–2 sesi |
+| 15 | (Opsional) Multi-laptop | `Vagrantfile`, inventory | 1–2 sesi |
+| 16 | Ukur ulang + dokumentasi akhir | `docs/` | 1–2 sesi |
+
+Laporan pengembangan (Fase 8–16): `docs/laporan/Laporan_Pengembangan_HA_GCS.docx`, diperbarui di akhir tiap
+fase. Disimpan lokal saja (`.git/info/exclude`), tidak di-push, sama seperti laporan proyek akhir.
 
 ---
 
@@ -176,9 +188,10 @@ Run kedua `edge-mesh.yml` `changed=0`; mesh terbangun lagi setelah reboot.
 
 - [x] Jalankan ulang matriks skenario di kondisi akhir; semua bukti (output, CSV, screenshot) di `docs/hasil/`.
   Hasil: `docs/hasil/fase7-matriks.md` (otomatis dari `tests/matriks.py`, 3× tiap skenario gangguan).
-- [ ] Laporan (Word) mengikuti struktur & rubrik modul P8/P10: topologi sebelum–sesudah, config HAProxy/Keepalived, inventory & playbook, bukti failover, analisis.
-- [ ] Jawab pertanyaan analisis modul dari `docs/catatan-analisis.md`.
-- [ ] Video demo: VIP failover live, failover primary DB, tambah web4/db4 dengan 1 perintah.
+- [x] Laporan (Word) mengikuti struktur & rubrik modul P8/P10: topologi sebelum–sesudah, config HAProxy/Keepalived, inventory & playbook, bukti failover, analisis.
+  `docs/laporan/Laporan_Proyek_Akhir_HA_GCS.docx` + PDF (versi final disimpan lokal, tidak di-push).
+- [x] Jawab pertanyaan analisis modul dari `docs/catatan-analisis.md` (Bab 5 laporan).
+- [x] Video demo: VIP failover live, failover primary DB, tambah web4/db4 dengan 1 perintah (disimpan lokal).
   Alur rekaman + dialog: `docs/naskah-video.md`.
   Failover bisa dipicu dari dashboard (Panduan → Uji failover, mode Detail menampilkan perintah yang dijalankan).
 
@@ -197,10 +210,176 @@ Run kedua `edge-mesh.yml` `changed=0`; mesh terbangun lagi setelah reboot.
 
 ---
 
+# Pengembangan lanjutan (Fase 8–16)
+
+Titik awal = hasil `docs/hasil/fase7-matriks.md`. Hasil Fase 7 tidak ditimpa: hasil baru disimpan sebagai
+`docs/hasil/faseN-*.md`, supaya laporan bisa menunjukkan **sebelum → sesudah**. Kelemahan yang terukur di Fase 7:
+HAProxy lb1 mati = 5,3 s gangguan (78 baca + 54 tulis gagal), primary DB mati = 8 dari 585 tulis gagal, belum ada
+backup, belum ada firewall/HTTPS/autentikasi API, jam antar VM bisa selisih ±1 s, dan `vagrant halt` memaksa mati
+sebagian VM.
+
+## Fase 8 — Fondasi dan jaring pengaman
+
+Tujuan: lab gampang dinyalakan dan dimatikan dengan benar, jam semua node sama, versi terkunci, dan setiap
+perubahan dicek otomatis sebelum dijalankan di VM. Selesai 2026-12-26, bukti: `docs/hasil/fase8-fondasi.md`.
+
+- [x] README sesuai keadaan sekarang (hasil Fase 1–7, cara start/stop, roadmap lanjutan).
+- [x] `scripts/start.sh`: `vagrant up` VM inti → tunggu semua bisa di-ping Ansible → `db-recover.yml` (aman walau
+  cluster sudah ONLINE) → `status.yml`. `scripts/stop.sh`: menolak kalau web4/db4 masih di inventory (scale-in dulu),
+  lalu `vagrant halt`. Ditambah dari hasil uji: cek ruang disk, reset `eth1` yang macet, `services.yml`, penilaian
+  `[SIAP]`/`[PERHATIAN]` (termasuk jam), port SSH tetap per VM, opsi pemulihan DB saat GTID antar node tidak cocok.
+- [x] Jam: chrony di semua node. ctrl = server NTP lab (sumber pool internet, cadangan jam lokal), node lain sinkron
+  ke ctrl. Sinkron jam VirtualBox Guest Additions dimatikan supaya tidak rebutan; `makestep` supaya VM yang
+  di-resume dari keadaan *saved* langsung dibetulkan jamnya.
+- [x] `vagrant halt` tanpa "Forcing shutdown": cari penyebabnya (log konsol serial VM ke file), lalu perbaiki atau
+  naikkan `graceful_halt_timeout`. Penyebab: /vagrant ter-mount dua lapis (fstab + `vagrant up`) →
+  `config.vm.allow_fstab_modification = false`; `graceful_halt_timeout` tidak perlu dinaikkan.
+- [x] Kunci versi: `config.vm.box_version`; versi alat yang teruji dicatat di README.
+- [x] `scripts/lint.sh`: yamllint, ansible-lint, `--syntax-check`, `php -l`, shellcheck, py_compile. Dijalankan di
+  ctrl dan di GitHub Actions (`.github/workflows/ci.yml`).
+
+```bash
+./scripts/start.sh
+./scripts/ctrl.sh ansible all -b -a "chronyc tracking"
+./scripts/ctrl.sh bash /vagrant/scripts/lint.sh
+./scripts/stop.sh
+```
+
+**Cek lulus:**
+- Dari keadaan VM campur (sebagian mati, sebagian *saved*): `./scripts/start.sh` → VIP di lb1, 3 web UP, 3 DB ONLINE
+  tanpa langkah manual
+- `chronyc tracking` di semua node tersinkron, selisih < 10 ms; `chronyc sources` di node → ctrl
+- `./scripts/stop.sh` → semua VM poweroff tanpa "Forcing shutdown"
+- `site.yml` run kedua → `changed=0`
+- `scripts/lint.sh` lulus di ctrl; CI hijau setelah push (push hanya dengan izin)
+
+✅ ctrl menyala + lb1/web1 *saved* + 6 VM mati → `[SIAP]` dalam 418 s tanpa langkah manual. Jam: selisih terbesar
+terhadap ctrl 1–2 ms, 8 node `^* 192.168.10.40`. 48 dari 48 halt bersih (sebelumnya 4 dari 9 dipaksa mati, 363 s).
+`site.yml` `changed=0` di 9 host. `lint.sh` lulus di ctrl; CI dicek setelah push.
+
+## Fase 9 — Failover LB lebih cepat + uji kegagalan keras LB
+
+Tujuan: HAProxy mati tidak lagi menyebabkan gangguan 5 s, dan perilaku saat kegagalan "kasar" diketahui.
+
+- [ ] `vrrp_track_process` untuk haproxy tanpa weight: proses hilang → instance FAULT → lb1 langsung melepas VIP.
+  `chk_haproxy` (curl, weight −60) tetap untuk HAProxy yang hidup tapi macet, jadi hitungan 150 − 60 = 90 (P10)
+  tetap berlaku.
+- [ ] Uji HAProxy macet (`kill -STOP`) → VIP pindah lewat jalur priority.
+- [ ] Skenario baru: keepalived di-kill paksa (crash, tidak sempat pamit), VM lb1 mati mendadak (`VBoxManage
+  controlvm ... poweroff`, dari laptop), split brain (VRRP antar LB diblokir → dua MASTER).
+
+**Cek lulus:**
+- `matriks.py --only lb-haproxy` 3×: VIP pindah ≤ 1,5 s (Fase 7: 5,6 s)
+- HAProxy macet → VIP pindah lewat priority; journal lb2 mencatat advert priority 90
+- Skenario baru terukur 3× dan dijelaskan di `catatan-analisis.md`; skenario Fase 7 lain tidak memburuk
+
+## Fase 10 — Tulis tanpa kehilangan data + partisi DB
+
+Tujuan: tidak ada laporan drone yang hilang atau tersimpan ganda saat primary pindah.
+
+- [ ] Kolom `msg_id` (UUID dari pengirim) + UNIQUE: kirim ulang dengan `msg_id` yang sama tidak membuat data dobel.
+  Pengirim lama tanpa `msg_id` tetap diterima.
+- [ ] `telemetry.php` mencoba ulang sekali untuk error khas failover (`gone away`, `--read-only`, `before_commit`);
+  timeout PHP diselaraskan dengan batas waktu drone.
+- [ ] `drone_sim.py` dan simulasi di dashboard: antrean kirim ulang (*store-and-forward*).
+- [ ] `consistency = BEFORE_ON_PRIMARY_FAILOVER`; validasi rentang lat/lon/baterai; pesan error umum ke klien,
+  detailnya ke log server.
+- [ ] Skenario partisi: primary diisolasi dari dua node lain → minoritas tidak bisa commit, mayoritas memilih
+  primary baru; setelah pulih data identik.
+- [ ] `db-recover.yml` memulihkan quorum yang hilang tanpa langkah manual (sekarang berhenti dengan `[FATAL]` +
+  langkah di README), diuji dengan dua VM DB dijeda bersamaan → `start.sh` kembali `[SIAP]`.
+
+**Cek lulus:**
+- `matriks.py --only db-primary,gabungan` 3×: semua `msg_id` yang dikirim drone ada tepat 1× di DB (0 hilang, 0 dobel)
+- Partisi: node terisolasi tidak menerima tulis, mayoritas lanjut, setelah pulih `gtid_executed` sama
+- Data lama utuh setelah perubahan tabel; run kedua `changed=0`
+
+## Fase 11 — Backup, restore, umur data
+
+Tujuan: data bisa dikembalikan setelah salah hapus, hal yang tidak bisa dilakukan HA.
+
+- [ ] Backup terjadwal (systemd timer di ctrl): `util.dumpInstance()` dari SECONDARY, simpan beberapa salinan; binlog
+  disimpan cukup lama untuk *point-in-time recovery*.
+- [ ] Uji restore ke schema terpisah, bandingkan jumlah baris dan checksum.
+- [ ] Sebelum backup, periksa binlog tiap node utuh (`mysqlbinlog` semua berkas). Binlog rusak berarti node itu
+  diisi ulang lewat clone (kejadian Fase 8: binlog db1 rusak setelah disk laptop penuh).
+- [ ] Demo salah hapus: `DELETE` sengaja → pulihkan ke detik sebelum `DELETE` (dump + binlog).
+- [ ] Batas umur data telemetry lewat timer di ctrl, bukan EVENT MySQL (di Group Replication event tersalin dalam
+  keadaan nonaktif, jadi setelah failover pembersihan berhenti diam-diam).
+
+**Cek lulus:**
+- Restore → jumlah baris + checksum sama dengan sumber
+- Baris yang dihapus kembali, baris yang masuk setelah `DELETE` tidak hilang
+- Timer backup dan umur data tercatat jalan di journal; run kedua `changed=0`
+
+## Fase 12 — Keamanan
+
+Tujuan: hanya lalu lintas yang dibutuhkan yang diizinkan, dan hanya drone sah yang bisa mengirim laporan.
+
+- [ ] Role `firewall` (nftables) per peran. eth0 (NAT Vagrant) tetap boleh SSH supaya `vagrant ssh` tidak
+  terkunci; dipasang satu node demi satu dengan cek koneksi.
+- [ ] Token per drone (di vault) untuk `POST /api/telemetry.php` + rate limit di HAProxy (stick-table → 429).
+- [ ] HTTPS di HAProxy dengan CA lab; uji-api ikut HTTPS (browser memblokir panggilan http dari halaman https).
+- [ ] MySQL Router dibootstrap dengan akun khusus, password tidak lewat argumen perintah.
+
+**Cek lulus:**
+- Port scan dari laptop dan ctrl: hanya port yang diizinkan terbuka di tiap peran
+- Telemetry tanpa token → 401, token salah → 403, banjir request → 429 tanpa mengganggu drone lain
+- Dashboard + tombol uji jalan lewat HTTPS
+- Matriks Fase 7 tetap lulus dengan firewall aktif
+
+## Fase 13 — Dashboard GCS dan performa
+
+Tujuan: dashboard tetap berguna di lapangan tanpa internet dan tidak membebani server walau dibuka banyak orang.
+
+- [ ] Peta offline: area operasi diunduh sekali sebagai satu file (PMTiles) dan dilayani Apache. Tidak menyedot tile
+  dari tile.openstreetmap.org (kebijakan OSM melarang unduhan massal untuk pemakaian offline).
+- [ ] Peringatan aktif: baterai < 20 %, drone hilang kontak, sinyal lemah.
+- [ ] Ekspor jejak terbang (CSV/GPX).
+- [ ] Polling berhenti saat tab tersembunyi; `status.php` di-cache 1 s per web; `COUNT(*)` diganti.
+- [ ] Mode terang/kontras tinggi untuk luar ruangan.
+
+**Cek lulus:**
+- Dashboard dan peta jalan dengan internet laptop diputus
+- Semua menu muat tanpa scroll dari 360×620 sampai 1920×940, mode Sederhana dan Detail (cara cek: `docs/hasil/dashboard.md`)
+- 10 tab terbuka → query DB per detik tidak naik 10× (ukur sebelum/sesudah)
+
+## Fase 14 — (Opsional) Monitoring dan log terpusat
+
+Tujuan: kejadian failover terlihat sebagai grafik, log semua VM terbaca dari satu tempat.
+
+- [ ] Prometheus di ctrl + exporter (node, HAProxy, MySQL), Grafana dengan panel VIP, backend, primary, latensi. RAM
+  ctrl mungkin perlu naik ke 1,5 GB (web4/db4 tetap mati).
+- [ ] rsyslog: log semua VM dikirim ke ctrl.
+
+**Cek lulus:** saat matriks jalan, grafik memperlihatkan VIP pindah dan primary berganti · log keepalived lb1 + lb2
+terbaca berurutan dari ctrl.
+
+## Fase 15 — (Opsional) Multi-laptop
+
+Tujuan: HA sungguhan, server cadangan ada di mesin fisik lain. Butuh laptop anggota dengan VirtualBox + Vagrant.
+
+- [ ] VM dibagi ke 2–3 laptop dalam satu jaringan (bridged), rencana IP tetap.
+- [ ] Uji: cabut daya/kabel satu laptop saat drone mengirim.
+
+**Cek lulus:** satu laptop mati → layanan tetap jalan, angka gangguan tercatat.
+
+## Fase 16 — Ukur ulang dan dokumentasi akhir
+
+- [ ] `matriks.py` lengkap + skenario baru di kondisi akhir; tabel sebelum → sesudah di `docs/hasil/`.
+- [ ] README, `catatan-analisis.md`, `CLAUDE.md` diperbarui.
+- [ ] Laporan pengembangan (docx) final.
+- [ ] Putuskan video: tetap, rekaman tambahan, atau rekam ulang.
+
+**Cek lulus:** setiap angka di laporan bersumber dari file di `docs/hasil/`.
+
+---
+
 ## Pola kerja dengan Claude Code (tiap fase)
 
 1. Plan mode, lalu: "Baca `docs/ROADMAP.md` bagian Fase N dan kode yang terkait. Buat rencana: perintah yang akan dijalankan, kemungkinan error, dan cara verifikasi Cek lulus. Jangan ubah file dulu."
 2. Review rencananya, koreksi kalau perlu, lalu setujui.
 3. "Jalankan Fase N. Kalau ada error, cari akar masalahnya, perbaiki di role/template (bukan manual di VM), lalu ulangi sampai semua Cek lulus terpenuhi. Tunjukkan output-nya."
 4. "Jelaskan konfigurasi Fase N dengan bahasa sederhana + analogi, lalu catat poin pentingnya di `docs/catatan-analisis.md`."
-5. Commit (`fase N: ...`), lalu `/clear` sebelum fase berikutnya.
+5. Fase 8–16: perbarui laporan pengembangan (docx) dengan perubahan, penjelasan, dan hasil sebelum → sesudah.
+6. Commit (`fase N: ...`), lalu `/clear` sebelum fase berikutnya.

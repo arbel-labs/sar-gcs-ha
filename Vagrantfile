@@ -11,6 +11,9 @@
 # (disimpan di folder .lab/ yang tidak ikut git). Node lain mengambil public key dari situ.
 
 BOX = "bento/ubuntu-24.04"
+# Versi box dikunci supaya lab yang dibangun ulang (atau di laptop lain) memakai image yang sama persis
+# dengan yang sudah diuji. Naikkan dengan sengaja, lalu uji ulang (lihat README, "Versi yang teruji").
+BOX_VERSION = "202510.26.0"
 
 NODES = [
   { name: "ctrl", ip: "192.168.10.40", mem: 1024 },
@@ -33,18 +36,35 @@ NODES = [
 
 Vagrant.configure("2") do |config|
   config.vm.box = BOX
+  config.vm.box_version = BOX_VERSION
   config.vm.box_check_update = false
+  # Jangan tulis /vagrant ke /etc/fstab. Kalau ditulis, /vagrant ter-mount dua kali bertumpuk (oleh systemd saat
+  # boot, lalu oleh `vagrant up`), dan opsi _netdev hanya menempel di lapisan atas. Saat shutdown lapisan atas
+  # dilepas duluan, systemd menganggap sisanya mount lokal dan membuang urutan network-online.target /
+  # remote-fs-pre.target dari vagrant.mount, sehingga job yang menunggunya tidak pernah dibangunkan: halt macet
+  # sampai "Forcing shutdown" (bukti: docs/hasil/fase8-fondasi.md). Dengan false, `vagrant up` menghapus baris
+  # fstab lama dan /vagrant hanya di-mount sekali oleh Vagrant.
+  config.vm.allow_fstab_modification = false
 
   NODES.each do |n|
     config.vm.define n[:name], autostart: n.fetch(:autostart, true) do |node|
       node.vm.hostname = n[:name]
       node.vm.network "private_network", ip: n[:ip]
+      # Port SSH di laptop tetap per VM: 2200 + oktet terakhir IP (ctrl 2240, lb1 2211, web1 2221, db1 2231).
+      # Bawaan Vagrant memilih port otomatis saat boot (auto_correct). Akibatnya VM yang menyala duluan bisa
+      # mengambil port milik VM yang sedang *saved*, lalu VM itu gagal di-resume ("port ... already in use").
+      node.vm.network "forwarded_port", id: "ssh", guest: 22, host: 2200 + n[:ip].split(".").last.to_i,
+                                        host_ip: "127.0.0.1", auto_correct: false
 
       node.vm.provider "virtualbox" do |vb|
         vb.name = "jarkom-#{n[:name]}"
         vb.memory = n[:mem]
         vb.cpus = 1
         vb.linked_clone = true
+        # Jam VM diatur chrony (role common: ctrl = server NTP lab). Sinkron jam bawaan VirtualBox Guest
+        # Additions dimatikan supaya tidak ada dua pengatur jam yang saling menimpa. Berlaku sejak VM
+        # dinyalakan dari keadaan mati (bukan saat resume).
+        vb.customize ["setextradata", :id, "VBoxInternal/Devices/VMMDev/0/Config/GetHostTimeDisabled", "1"]
       end
 
       if n[:name] == "ctrl"

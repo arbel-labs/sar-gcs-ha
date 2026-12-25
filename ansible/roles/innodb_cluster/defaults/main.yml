@@ -12,3 +12,16 @@ innodb_cluster_env:
   JL_APP_USER: "{{ app_db_user }}"
   JL_APP_PASSWORD: "{{ app_db_password }}"
   JL_APP_HOST: "{{ app_db_host_pattern }}"
+  # Pemulihan manual, hanya lewat -e saat menjalankan db-recover.yml (kosong = tidak dipakai). Dipakai kalau data
+  # antar node DB tidak lagi cocok, mis. binlog satu node rusak (README, bagian "Kalau ada masalah"):
+  #   -e db_recover_primary=db3      reboot cluster dari node itu dengan force; transaksi yang tidak ada di sana dibuang
+  #   -e db_recover_reclone=db1,db2  node itu (kalau tidak ONLINE) dikeluarkan lalu diisi ulang lewat clone
+  JL_REBOOT_PRIMARY: "{{ hostvars[db_recover_primary]['ansible_host'] if db_recover_primary | default('') else '' }}"
+  JL_RECLONE: "{{ (db_recover_reclone | default('')).split(',') | select | map('extract', hostvars, 'ansible_host') | join(',') }}"
+
+# Batas waktu tiap skrip AdminAPI (detik). Normalnya selesai dalam hitungan detik; addInstance dengan clone
+# ±1–2 menit per node. Kalau server DB macet (mis. Group Replication terkunci setelah kehilangan mayoritas),
+# koneksi ke server itu bisa menunggu tanpa batas. Dengan `timeout`, task gagal dengan rc=124 dan playbook
+# berhenti, bukan menggantung selamanya. Langkah pemulihannya: README, bagian "Kalau ada masalah".
+innodb_cluster_timeout: 900
+innodb_cluster_status_timeout: 60

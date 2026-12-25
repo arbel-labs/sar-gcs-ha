@@ -35,13 +35,21 @@ function rowsOf(sess, sql) {
 
 // Kondisi satu node: bisa dihubungi? state Group Replication? pernah jadi anggota cluster?
 function probe(host) {
-  var info = { host: host, reachable: false, state: null, hasMetadata: false, error: null };
+  var info = { host: host, reachable: false, state: null, quorum: false, viewOnline: 0, viewTotal: 0,
+               hasMetadata: false, error: null };
   var sess = null;
   try {
     sess = mysql.getClassicSession(conn(host));
     info.reachable = true;
     var st = rowsOf(sess, 'SELECT MEMBER_STATE FROM performance_schema.replication_group_members WHERE MEMBER_ID = @@server_uuid');
     info.state = st.length ? String(st[0][0]) : null;
+    // Quorum menurut member ini: lebih dari separuh anggota di view-nya ONLINE. Member di sisi minoritas
+    // (partisi jaringan, atau 2 dari 3 VM DB sempat dijeda) tetap melaporkan dirinya ONLINE, tapi grupnya
+    // membeku: semua tulis diblokir dan operasi AdminAPI gagal atau menggantung.
+    var v = rowsOf(sess, "SELECT COALESCE(SUM(MEMBER_STATE = 'ONLINE'), 0), COUNT(*) FROM performance_schema.replication_group_members");
+    info.viewOnline = Number(v[0][0]);
+    info.viewTotal = Number(v[0][1]);
+    info.quorum = info.state === 'ONLINE' && info.viewOnline * 2 > info.viewTotal;
     var md = rowsOf(sess, "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = 'mysql_innodb_cluster_metadata'");
     info.hasMetadata = Number(md[0][0]) > 0;
   } catch (e) {
@@ -79,10 +87,10 @@ if (REMOVE.length === 0) {
 
 var probes = probeAll();
 var online = firstMatching(probes, function (x) {
-  return x.reachable && x.state === 'ONLINE' && REMOVE.indexOf(x.host) < 0;
+  return x.quorum && REMOVE.indexOf(x.host) < 0;
 });
 if (!online) {
-  die('tidak ada member ONLINE di luar node yang mau dikeluarkan');
+  die('tidak ada member ONLINE (dengan quorum) di luar node yang mau dikeluarkan');
 }
 
 var sess = shell.connect(conn(online.host));
@@ -117,7 +125,7 @@ for (var k = 0; k < targets.length; k++) {
   if (host === primary) {
     // Pindahkan primary ke node lain yang ONLINE (seed diutamakan) sebelum node ini dikeluarkan.
     var next = firstMatching(probes, function (x) {
-      return x.host === SEED && x.reachable && x.state === 'ONLINE';
+      return x.host === SEED && x.quorum;
     }) || online;
     println('[INFO] ' + host + ' sedang PRIMARY, primary dipindah dulu ke ' + next.host);
     cluster.setPrimaryInstance(next.host + ':3306');

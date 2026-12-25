@@ -1,0 +1,12 @@
+---
+# Aturan ansible-lint untuk scripts/lint.sh (lokal + CI).
+offline: true
+
+exclude_paths:
+  - ansible/inventory/group_vars/all/vault.yml
+  - .github/
+  - .vagrant/
+  - .lab/
+  - app/
+  - docs/
+  - edge-mesh/

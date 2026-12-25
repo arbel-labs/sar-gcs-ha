@@ -1,0 +1,49 @@
+---
+# Pastikan layanan inti lab menyala. Dipakai scripts/start.sh sebelum db-recover.yml.
+#
+#   ./scripts/ctrl.sh ansible-playbook playbooks/services.yml
+#
+# Berguna kalau ada layanan yang dimatikan lewat tombol "Uji failover" (atau systemctl stop saat uji)
+# lalu VM-nya dimatikan/di-save sebelum "Pulihkan semua" ditekan: layanan itu tetap mati walau VM menyala.
+# Node DB didahulukan supaya MySQL yang baru menyala sempat bergabung lagi ke cluster.
+- name: Layanan database
+  hosts: dbservers
+  become: true
+  gather_facts: false
+  tasks:
+    - name: MySQL menyala
+      ansible.builtin.systemd:
+        name: mysql
+        state: started
+
+- name: Layanan web
+  hosts: webservers
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Apache dan MySQL Router menyala
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: started
+      loop: [mysqlrouter, apache2]
+
+- name: Layanan load balancer
+  hosts: loadbalancers
+  become: true
+  gather_facts: false
+  tasks:
+    - name: HAProxy dan Keepalived menyala
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: started
+      loop: [haproxy, keepalived]
+
+- name: Layanan di ctrl
+  hosts: controller
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Layanan uji-api (tombol Uji failover) menyala
+      ansible.builtin.systemd:
+        name: uji-api
+        state: started

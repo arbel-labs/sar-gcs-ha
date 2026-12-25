@@ -38,7 +38,7 @@
     mode: "0644"
   notify: Restart uji-api
 
-- name: uji-api menyala sekarang dan saat boot
+- name: Layanan uji-api menyala sekarang dan saat boot
   ansible.builtin.systemd:
     name: uji-api
     enabled: true

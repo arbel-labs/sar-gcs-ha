@@ -1,0 +1,21 @@
+# Dikelola Ansible (role common) — jangan edit manual.
+# Tujuan: jam semua node lab SAMA (selisih milidetik), supaya log dan timestamp lintas node bisa dibandingkan.
+{% if inventory_hostname in groups['controller'] %}
+# ctrl = server NTP lab. Sumber jamnya server NTP di internet (lewat NAT Vagrant). Kalau internet putus,
+# ctrl tetap melayani dari jamnya sendiri (local stratum 10), jadi node lain tetap seragam satu sama lain.
+pool {{ ntp_upstream }} iburst maxsources 4 maxpoll 8
+local stratum 10
+allow {{ lab_network }}
+{% else %}
+# Node lab mengikuti ctrl. Polling rapat (16–64 s) karena jaringan lab lokal dan ringan.
+server {{ hostvars[groups['controller'][0]]['ansible_host'] }} iburst minpoll 4 maxpoll 6
+{% endif %}
+
+# Kalau selisih > 1 s, jam langsung dilompatkan (kapan pun, bukan hanya saat boot). Penting untuk VM:
+# setelah di-resume dari keadaan "saved" jamnya bisa tertinggal berhari-hari, dan tanpa makestep chrony
+# hanya mempercepat jam sedikit demi sedikit.
+makestep 1 -1
+
+driftfile /var/lib/chrony/chrony.drift
+rtcsync
+logdir /var/log/chrony

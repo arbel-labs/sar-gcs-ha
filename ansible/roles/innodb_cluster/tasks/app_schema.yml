@@ -1,7 +1,7 @@
 ---
 - name: Buat database, tabel telemetry, dan user aplikasi di PRIMARY
   ansible.builtin.command:
-    argv: [mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/app_schema.js"]
+    argv: [timeout, "{{ innodb_cluster_timeout }}", mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/app_schema.js"]
   environment: "{{ innodb_cluster_env }}"
   register: ic_schema
   changed_when: "'[CHANGED]' in ic_schema.stdout"

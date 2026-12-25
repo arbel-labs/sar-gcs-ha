@@ -20,6 +20,8 @@
         dest: "{{ mysql_gpg_key_path }}"
         mode: "0644"
 
+# Baris deb di bawah memang panjang (isi file apa adanya, tidak boleh dipotong).
+# yamllint disable rule:line-length
 - name: Daftarkan repo APT MySQL ({{ mysql_apt_components | join(', ') }})
   ansible.builtin.copy:
     dest: /etc/apt/sources.list.d/mysql.list
@@ -30,8 +32,11 @@
     group: root
     mode: "0644"
   register: mysql_repo_list
+# yamllint enable rule:line-length
 
-- name: Update cache apt setelah repo MySQL ditambahkan
+# Sengaja task biasa, bukan handler: cache harus diperbarui SEKARANG, sebelum paket MySQL dipasang
+# di role berikutnya (handler baru jalan di akhir play).
+- name: Update cache apt setelah repo MySQL ditambahkan  # noqa: no-handler
   ansible.builtin.apt:
     update_cache: true
   when: mysql_repo_list is changed

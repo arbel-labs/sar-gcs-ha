@@ -21,6 +21,29 @@
   community.general.timezone:
     name: "{{ timezone }}"
 
+# Jam semua node disamakan dengan NTP. ctrl = server NTP lab, node lain mengikuti ctrl.
+# Sinkron jam bawaan VirtualBox Guest Additions dimatikan di Vagrantfile (GetHostTimeDisabled),
+# supaya hanya ada satu pengatur jam. Paket chrony otomatis menggantikan systemd-timesyncd.
+- name: Pasang chrony
+  ansible.builtin.apt:
+    name: chrony
+    state: present
+
+- name: Konfigurasi chrony (ctrl = server NTP lab, node lain = client)
+  ansible.builtin.template:
+    src: chrony.conf.j2
+    dest: /etc/chrony/chrony.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart chrony
+
+- name: Layanan chrony aktif dan jalan saat boot
+  ansible.builtin.systemd:
+    name: chrony
+    state: started
+    enabled: true
+
 # Urutan sengaja: daftarkan IP lab dulu, baru hapus baris 127.0.x.1,
 # supaya sudo tidak sempat gagal me-resolve hostname.
 - name: Daftarkan semua node lab di /etc/hosts

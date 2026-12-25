@@ -13,10 +13,14 @@ ditambah lewat inventory + 1 perintah.
 
 ## Status kode
 
-Fase 1–6 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
+Fase 1–8 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
 dari nol dengan satu `site.yml` tanpa error (±14 menit), dan web4/db4 bisa ditambah/dikeluarkan dengan satu
 perintah. Fase 6 (edge mesh, opsional) memakai VM `edge` terpisah (`autostart: false`). Fase 7: matriks 10 skenario
-sudah diukur (`docs/hasil/fase7-matriks.md`) dan naskah video ada di `docs/naskah-video.md`; laporan Word belum.
+sudah diukur (`docs/hasil/fase7-matriks.md`); laporan Word dan video demo selesai (disimpan lokal, tidak di-push).
+Fase 8 (fondasi): `start.sh`/`stop.sh`, jam chrony, halt tanpa paksa mati, versi terkunci, `lint.sh` + CI
+(`docs/hasil/fase8-fondasi.md`). Fase 9–16 = pengembangan lanjutan di `docs/ROADMAP.md` (failover LB, tulis tanpa
+hilang, backup, keamanan, dashboard, monitoring). Tiap fase yang selesai juga ditulis ke laporan pengembangan
+`docs/laporan/Laporan_Pengembangan_HA_GCS.docx` (lokal, tidak di-push; generator di `E:\dev-cache\laporan`).
 Tugas utama: jalankan per fase sesuai `docs/ROADMAP.md`, temukan error, perbaiki di role, verifikasi.
 
 Roadmap, checklist, dan "Cek lulus" tiap fase ada di `docs/ROADMAP.md`. Sebelum membuat rencana,
@@ -61,8 +65,10 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 
 ## Struktur repo
 
-    Vagrantfile                        # semua VM, RAM per VM
-    scripts/                           # provision-ctrl.sh, provision-node.sh, ctrl.sh
+    Vagrantfile                        # semua VM, RAM per VM, versi box terkunci
+    scripts/                           # provision-ctrl.sh, provision-node.sh, ctrl.sh,
+                                       # start.sh / stop.sh (nyalakan/matikan lab), lint.sh (juga dipakai CI)
+    .github/workflows/ci.yml           # GitHub Actions: menjalankan scripts/lint.sh setiap push
     ansible/ansible.cfg
     ansible/inventory/hosts.ini        # IP + grup (loadbalancers, webservers, dbservers, db_bootstrap, controller)
     ansible/inventory/group_vars/      # SENGAJA di dalam inventory/ supaya terbaca dari playbook mana pun
@@ -74,20 +80,25 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
     ansible/playbooks/site.yml         # bangun semuanya (pakai --tags per fase)
     ansible/playbooks/status.yml       # VIP di LB mana, backend HAProxy, status cluster + quorum
     ansible/playbooks/db-recover.yml   # setelah semua VM DB pernah mati bersamaan
+    ansible/playbooks/services.yml     # nyalakan lagi layanan inti yang tertinggal mati (dipakai start.sh)
+    ansible/playbooks/lint-render.yml  # render template LB lalu cek haproxy -c / keepalived -t (dipakai lint.sh)
     ansible/playbooks/scale-in.yml     # keluarkan web4/db4 lagi (-e remove_nodes=web4,db4)
     ansible/playbooks/edge-mesh.yml    # Fase 6: bangun mesh di VM edge
     ansible/playbooks/mesh-ukur.yml    # Fase 6: 5 skenario → docs/hasil/fase6-mesh-ukur.md (templates/*.j2)
     app/                               # PHP: index (dashboard) + assets/ (JS/CSS, Leaflet), health, whoami,
                                        # api/telemetry, api/status (JSON untuk dashboard), db.php
     tests/                             # lb_distribution.sh, probe.py, drone_sim.py, bench.sh,
-                                       # matriks.py (Fase 7: semua skenario 3x, jalan di ctrl)
+                                       # matriks.py (Fase 7: semua skenario 3x, jalan di ctrl),
+                                       # jam.sh (selisih jam tiap node terhadap ctrl, clockdiff)
     edge-mesh/                         # Fase 6: skrip manual untuk mesh perangkat fisik
-    docs/                              # ROADMAP.md, catatan-analisis.md, topologi.svg, hasil/,
-                                       # naskah-video.md (alur rekaman + dialog video demo)
+    docs/                              # ROADMAP.md, catatan-analisis.md, topologi.svg, hasil/
 
 ## Perintah (dari Git Bash di root repo)
 
-- VM: `vagrant up`, `vagrant up web4 db4`, `vagrant status`, `vagrant halt`
+- Lab: `./scripts/start.sh` (cek disk → VM inti → Ansible siap → layanan → cluster DB → status, berakhir `[SIAP]`
+  atau `[PERHATIAN]`; `--site` = sekalian site.yml), `./scripts/stop.sh` (menolak kalau web4/db4 masih aktif)
+- VM satu per satu: `vagrant up`, `vagrant up web4 db4`, `vagrant status`, `vagrant halt`
+- Sebelum commit: `./scripts/ctrl.sh bash /vagrant/scripts/lint.sh` (sama dengan CI)
 - `./scripts/ctrl.sh ansible all -m ping`
 - `./scripts/ctrl.sh ansible-playbook playbooks/site.yml --tags common,web,haproxy` (tag per fase: lihat ROADMAP)
 - `./scripts/ctrl.sh ansible-playbook playbooks/site.yml` (semua) · tambah `--check --diff` untuk simulasi
@@ -106,6 +117,7 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   (`--only web,db-primary`, `--rounds N`); tabel ditulis ulang dari JSON dengan `--laporan`. Hasil:
   `docs/hasil/fase7-matriks.md`, data mentah `docs/hasil/fase7/`
 - Log di VM: `vagrant ssh lb1 -c "sudo journalctl -u keepalived -n 50 --no-pager"`
+- Jam: `./scripts/ctrl.sh ansible all -b -a "chronyc tracking"`, `./scripts/ctrl.sh bash /vagrant/tests/jam.sh`
 
 ## Aturan kerja
 
@@ -136,8 +148,9 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   `health.php` sengaja tidak menyentuh DB (kalau DB down, web tidak boleh ikut dianggap DOWN).
 - Ubuntu memetakan hostname ke 127.0.1.1 di `/etc/hosts`. `report_host` = IP lab di `zz-cluster.cnf` dan role
   common membersihkan `/etc/hosts`. Kalau baris itu muncul lagi setelah `vagrant reload`, jalankan `--tags common`.
-- MySQL Server, Shell, Router dari repo resmi MySQL (`mysql-8.4-lts` + `mysql-tools`). Shell/Router boleh lebih
-  baru dari server, tidak boleh lebih lama. Kalau `apt update` error EXPKEYSIG/NO_PUBKEY untuk repo.mysql.com,
+- MySQL Server, Shell, Router dari repo resmi MySQL (`mysql-8.4-lts` + `mysql-tools`), semuanya seri 8.4. Sekarang
+  Shell/Router 8.4.10 (terbaru di `mysql-tools`) dan server 8.4.13; kombinasi ini teruji (Fase 7–8). Jangan
+  mencampur seri berbeda (mis. Shell 9.x). Kalau `apt update` error EXPKEYSIG/NO_PUBKEY untuk repo.mysql.com,
   hapus `/etc/apt/keyrings/mysql.asc` di node itu lalu jalankan ulang `--tags db` (kunci diunduh ulang).
 - VM DB 1 GB: `innodb_buffer_pool_size` 128M dan `group_replication_message_cache_size` 128 MB (default 1 GB).
 - PHP konek ke Router lewat `127.0.0.1` port 6446 (tulis) / 6447 (baca) dengan TLS, karena akun MySQL 8.4 memakai
@@ -147,7 +160,38 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - `addInstance` memakai clone: node baru restart sekali dan butuh waktu ±1–2 menit; jangan dibatalkan.
 - db4 jangan sekadar di-halt selama masih anggota cluster (4 anggota, quorum 3 → toleransi gagal 0). Keluarkan
   dulu dengan `playbooks/scale-in.yml`. Dengan 11 VM menyala, RAM host tinggal ±0,5 GB.
-- Jam VM tidak disinkronkan NTP (hanya VirtualBox Guest Additions); timestamp antar node bisa selisih ±1 s.
+- Jam: chrony di semua node (role common), ctrl = server NTP lab, node lain mengikuti ctrl. Sinkron jam Guest
+  Additions dimatikan lewat extradata `GetHostTimeDisabled` di Vagrantfile; extradata baru berlaku setelah VM
+  mati-nyala penuh (bukan resume). `makestep 1 -1` membetulkan jam VM yang dilanjutkan dari keadaan *saved*, tapi
+  baru ±100 s setelah resume atau setelah eth1 di-reset (jadwal tanya biasa). Karena itu `start.sh` menjalankan
+  `chronyc burst 4/4` setelah semua node terjangkau (±30 s), dan `[SIAP]` menunggu `chronyc waitsync` di semua node
+  kecuali ctrl. ctrl tidak ikut karena saat internet putus ia memakai jam lokal (`local stratum 10`), yang oleh
+  waitsync selalu dianggap belum sinkron.
+- Quorum hilang (anggota ONLINE tapi kurang dari separuh view-nya, mis. setelah VM dijeda/jaringan putus): semua
+  tulis diblokir dan mysqld bisa macet (`SELECT 1` pun menggantung). Skrip AdminAPI berhenti dengan `[FATAL]
+  quorum hilang`. Langkah: `STOP GROUP_REPLICATION` di node yang masih ONLINE, restart mysql di node yang macet
+  (kalau restart menggantung: `systemctl kill -s KILL mysql` lalu `start`), lalu `db-recover.yml` (README).
+- Semua panggilan `mysqlsh` dibungkus `timeout` (`innodb_cluster_timeout` 900 s, status 60 s): `rc=124` berarti
+  waktu habis, bukan error AdminAPI. mysqld punya `TimeoutStopSec=90` (bawaan paket `TimeoutSec=0` = tanpa batas).
+- Kartu jaringan e1000 VirtualBox bisa macet setelah VM di-resume atau disk laptop tersendat ("Detected Tx Unit
+  Hang" di konsol; node tidak bisa di-ping lewat eth1, `vagrant ssh` lewat NAT tetap bisa). `start.sh` me-reset
+  otomatis; manual: `vagrant ssh <vm> -c "sudo ip link set eth1 down; sudo ip link set eth1 up"`.
+- Disk laptop penuh → VirtualBox menjeda VM (status *paused*). Kosongkan ruang, lalu
+  `VBoxManage controlvm jarkom-<vm> resume`. `start.sh` menolak menyalakan lab kalau sisa ruang < 3 GB.
+- /vagrant tidak boleh tercatat di `/etc/fstab` (`config.vm.allow_fstab_modification = false` di Vagrantfile). Kalau
+  tercatat, /vagrant ter-mount dua lapis (systemd saat boot + `vagrant up`). Saat shutdown, setelah lapisan atas
+  dilepas, systemd menulis ulang urutan `vagrant.mount` di tengah job stop; job `network-online.target` /
+  `remote-fs-pre.target` yang menunggunya tidak pernah dibangunkan, dan halt macet sampai "Forcing shutdown". Cek:
+  `findmnt /vagrant` harus satu baris. Akibat sampingan: /vagrant hanya ter-mount lewat `vagrant up`/`reload`, tidak
+  setelah `sudo reboot` dari dalam VM.
+- Port SSH tiap VM tetap: 2200 + oktet terakhir IP (ctrl 2240, lb1 2211, web1 2221, db1 2231), `auto_correct: false`.
+  Dengan port otomatis, VM yang boot duluan bisa mengambil port milik VM *saved*, lalu VM itu gagal di-resume.
+- Disk laptop penuh bisa merusak data di dalam VM, bukan hanya menjeda VM: tulisan yang sudah dikonfirmasi ke VM gagal
+  disimpan ke file disk (`BLKCACHE_IOERR ... VERR_DISK_FULL` di `VBox.log`). Kejadian Fase 8: binlog db1 rusak, lalu
+  `db-recover.yml` menolak reboot karena GTID antar node tidak cocok. Pemulihan: `db-recover.yml -e
+  db_recover_primary=<node bersih> -e db_recover_reclone=<node lain>` (README). Jaga ruang kosong drive E:.
+- Layanan yang dimatikan tombol "Uji failover" tetap mati kalau VM dimatikan sebelum "Pulihkan semua";
+  `start.sh` menyalakannya lagi lewat `playbooks/services.yml`.
 - Dashboard (`app/api/status.php`) membaca stats HAProxy dari web server ke `lbX:8404/stats;csv` dan status
   cluster lewat Router port RO (butuh izin SELECT `performance_schema.replication_group_members` untuk user
   aplikasi, diberikan `app_schema.js`). Daftar LB/web/DB untuk dashboard datang dari inventory lewat `config.php`.

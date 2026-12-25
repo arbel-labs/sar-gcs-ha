@@ -1,0 +1,26 @@
+---
+# Pemeriksaan otomatis setiap push / pull request: sama persis dengan scripts/lint.sh yang dijalankan di ctrl.
+# Runner Ubuntu 24.04 = versi OS yang sama dengan VM lab, jadi versi alat (Ansible, HAProxy, Keepalived)
+# sama dengan yang dipakai lab.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Pasang alat pemeriksa
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ansible ansible-lint yamllint shellcheck php-cli haproxy keepalived
+
+      - name: Jalankan scripts/lint.sh
+        run: bash scripts/lint.sh

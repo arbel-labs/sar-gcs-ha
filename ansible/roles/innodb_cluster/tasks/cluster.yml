@@ -1,7 +1,18 @@
 ---
+- name: Periksa opsi pemulihan manual (db_recover_primary, db_recover_reclone)
+  ansible.builtin.assert:
+    that:
+      - (db_recover_primary | default('')) in [''] + groups['dbservers']
+      - ((db_recover_reclone | default('')).split(',') | select | list) is subset(groups['dbservers'])
+      - (db_recover_primary | default('')) == '' or db_recover_primary not in (db_recover_reclone | default('')).split(',')
+    fail_msg: >-
+      db_recover_primary dan db_recover_reclone harus nama node di grup dbservers (contoh: -e db_recover_primary=db3
+      -e db_recover_reclone=db1,db2), dan node primary tidak boleh ikut diisi ulang.
+    quiet: true
+
 - name: Pastikan cluster ada (createCluster / rebootClusterFromCompleteOutage)
   ansible.builtin.command:
-    argv: [mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/ensure_cluster.js"]
+    argv: [timeout, "{{ innodb_cluster_timeout }}", mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/ensure_cluster.js"]
   environment: "{{ innodb_cluster_env }}"
   register: ic_ensure
   changed_when: "'[CHANGED]' in ic_ensure.stdout"
@@ -13,7 +24,7 @@
 
 - name: Tambah node baru (addInstance + clone) dan rejoin node yang keluar
   ansible.builtin.command:
-    argv: [mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/members.js"]
+    argv: [timeout, "{{ innodb_cluster_timeout }}", mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/members.js"]
   environment: "{{ innodb_cluster_env }}"
   register: ic_members
   changed_when: "'[CHANGED]' in ic_members.stdout"

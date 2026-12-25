@@ -6,8 +6,13 @@
 # dari playbook di folder mana pun.
 
 lab_prefix: 24
+lab_network: 192.168.10.0/24
 vip_address: 192.168.10.10
 timezone: Asia/Jakarta
+
+# --- Jam (chrony, role common) ---
+# ctrl mengambil jam dari server NTP ini (lewat NAT), lalu melayani node lain di jaringan lab.
+ntp_upstream: ntp.ubuntu.com
 
 # Kartu jaringan lab dideteksi otomatis dari IP ansible_host. Di box bento/ubuntu-24.04 namanya eth1
 # (altname enp0s8). eth0 (altname enp0s3) adalah NAT bawaan Vagrant (IP 10.0.2.15, sama di semua VM) — jangan dipakai.

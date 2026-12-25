@@ -8,7 +8,7 @@
     update_cache: true
     cache_valid_time: 3600
 
-- name: Bootstrap Router ke cluster {{ mysql_cluster_name }} (sekali saja)
+- name: Bootstrap Router (sekali saja) ke cluster {{ mysql_cluster_name }}
   ansible.builtin.command:
     argv:
       - mysqlrouter
@@ -22,7 +22,8 @@
   no_log: "{{ not (debug_secrets | default(false) | bool) }}"
   notify: Restart mysqlrouter
 
-- name: Tandai bootstrap selesai
+# Penanda harus dibuat tepat setelah bootstrap berhasil (bukan menunggu akhir play seperti handler).
+- name: Tandai bootstrap selesai  # noqa: no-handler
   ansible.builtin.file:
     path: /etc/mysqlrouter/.bootstrap-done
     state: touch

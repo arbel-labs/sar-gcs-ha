@@ -6,7 +6,7 @@
     update_cache: true
     cache_valid_time: 3600
 
-- name: Konfigurasi Keepalived (VRRP unicast, VIP {{ vip_address }} di {{ lab_interface }})
+- name: Konfigurasi Keepalived (VRRP unicast), VIP di kartu lab {{ lab_interface }}
   ansible.builtin.template:
     src: keepalived.conf.j2
     dest: /etc/keepalived/keepalived.conf

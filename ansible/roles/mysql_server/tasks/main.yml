@@ -20,6 +20,30 @@
     mode: "0644"
   notify: Restart mysql
 
+- name: Folder drop-in systemd untuk mysql
+  ansible.builtin.file:
+    path: /etc/systemd/system/mysql.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Unit bawaan repo MySQL memakai TimeoutSec=0 (tunggu selamanya). Kalau Group Replication terkunci (mis. setelah
+# grup kehilangan mayoritas), mysqld tidak pernah selesai berhenti: `systemctl restart mysql` dan shutdown VM ikut
+# menggantung. Dengan batas ini systemd mengirim SIGKILL setelah mysql_stop_timeout detik.
+- name: Batasi waktu berhenti mysqld, TimeoutStopSec={{ mysql_stop_timeout }}
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/mysql.service.d/zz-timeout.conf
+    content: |
+      # Dikelola Ansible (role mysql_server). Lihat komentar task "Batasi waktu berhenti mysqld".
+      # Setelah SIGKILL, InnoDB memulihkan diri saat start berikutnya (crash recovery); data yang sudah commit aman.
+      [Service]
+      TimeoutStopSec={{ mysql_stop_timeout }}
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
 - name: MySQL aktif dan jalan saat boot
   ansible.builtin.systemd:
     name: mysql
@@ -29,7 +53,7 @@
 - name: Terapkan konfigurasi sekarang (restart kalau berubah)
   ansible.builtin.meta: flush_handlers
 
-- name: Tunggu MySQL siap di {{ ansible_host }}:3306
+- name: Tunggu port MySQL 3306 siap di {{ ansible_host }}
   ansible.builtin.wait_for:
     host: "{{ ansible_host }}"
     port: 3306
@@ -47,7 +71,7 @@
 
 # sql_log_bin = 0: akun dibuat lokal saja (tidak masuk binlog), supaya tidak jadi
 # "errant transaction" saat node bergabung ke cluster.
-- name: Buat akun {{ mysql_cluster_admin }} untuk AdminAPI
+- name: Buat akun AdminAPI {{ mysql_cluster_admin }}
   ansible.builtin.command:
     argv: [mysql, -uroot]
     stdin: |
