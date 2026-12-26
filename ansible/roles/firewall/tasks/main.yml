@@ -1,0 +1,129 @@
+---
+# Role firewall (Pertemuan 9): Pembatasan akses antar-tier menggunakan UFW.
+# - Pengguna umum hanya boleh mengakses Load Balancer (port 80).
+# - Web server hanya menerima HTTP dari Load Balancer & controller.
+# - Database server hanya menerima MySQL dari web server, sesama DB, controller, dan Admin PC.
+# - Akses administrasi (HAProxy stats 8404, uji-api 8090, SSH lab) dibatasi ke Admin PC & controller.
+
+- name: Pasang UFW
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Izinkan protokol VRRP di ufw before.rules (untuk Keepalived)
+  ansible.builtin.blockinfile:
+    path: /etc/ufw/before.rules
+    insertbefore: '^COMMIT'
+    marker: "# {mark} ANSIBLE MANAGED BLOCK - VRRP"
+    block: |
+      # Izinkan VRRP (Keepalived HA)
+      -A ufw-before-input -p vrrp -j ACCEPT
+  notify: Reload ufw
+
+- name: Set kebijakan default UFW (tolak masuk, izinkan keluar)
+  community.general.ufw:
+    direction: "{{ item.direction }}"
+    policy: "{{ item.policy }}"
+  loop:
+    - { direction: incoming, policy: deny }
+    - { direction: outgoing, policy: allow }
+
+- name: Izinkan SSH pada interface NAT Vagrant (eth0) agar vagrant ssh tetap jalan
+  community.general.ufw:
+    rule: allow
+    interface: eth0
+    direction: in
+    port: "22"
+    proto: tcp
+
+- name: Izinkan SSH di jaringan lab dari controller & Admin PC
+  community.general.ufw:
+    rule: allow
+    src: "{{ item }}"
+    port: "22"
+    proto: tcp
+  loop:
+    - "{{ lab_host_ip }}"
+    - "192.168.10.40"
+    - "192.168.10.41"
+    - "192.168.10.42"
+
+# --- Aturan khusus Load Balancer ---
+- name: "LB: izinkan HTTP (80) dari publik / jaringan lab"
+  community.general.ufw:
+    rule: allow
+    port: "80"
+    proto: tcp
+  when: "'loadbalancers' in group_names"
+
+- name: "LB: batasi HAProxy stats (8404) hanya untuk Admin PC & controller"
+  community.general.ufw:
+    rule: allow
+    src: "{{ item }}"
+    port: "8404"
+    proto: tcp
+  loop:
+    - "{{ lab_host_ip }}"
+    - "192.168.10.40"
+    - "192.168.10.41"
+  when: "'loadbalancers' in group_names"
+
+# --- Aturan khusus Web Server ---
+- name: "Web: izinkan HTTP (80) hanya dari Load Balancer & controller"
+  community.general.ufw:
+    rule: allow
+    src: "{{ item }}"
+    port: "80"
+    proto: tcp
+  loop:
+    - "192.168.10.11"
+    - "192.168.10.12"
+    - "192.168.10.40"
+    - "192.168.10.41"
+  when: "'webservers' in group_names"
+
+# --- Aturan khusus Database Server ---
+- name: "DB: izinkan MySQL (3306, 33060) hanya dari web, db, controller, & Admin PC"
+  community.general.ufw:
+    rule: allow
+    src: "{{ item.0 }}"
+    port: "{{ item.1 }}"
+    proto: tcp
+  loop: "{{ (groups['webservers'] | map('extract', hostvars, 'ansible_host') | list + groups['dbservers'] | map('extract', hostvars, 'ansible_host') | list + ['192.168.10.40', '192.168.10.41', lab_host_ip]) | product(['3306', '33060']) | list }}"
+  when: "'dbservers' in group_names"
+
+- name: "DB: izinkan Group Replication (33061) hanya antar node DB"
+  community.general.ufw:
+    rule: allow
+    src: "{{ item }}"
+    port: "33061"
+    proto: tcp
+  loop: "{{ groups['dbservers'] | map('extract', hostvars, 'ansible_host') | list }}"
+  when: "'dbservers' in group_names"
+
+# --- Aturan khusus Controller ---
+- name: "Controller: izinkan NTP (123/udp) dari jaringan lab"
+  community.general.ufw:
+    rule: allow
+    src: "{{ lab_network }}"
+    port: "123"
+    proto: udp
+  when: "'controllers' in group_names or 'controller' in group_names"
+
+- name: "Controller: batasi akses uji-api (8090) hanya dari Admin PC & controller"
+  community.general.ufw:
+    rule: allow
+    src: "{{ item }}"
+    port: "{{ uji_api_port | string }}"
+    proto: tcp
+  loop:
+    - "{{ lab_host_ip }}"
+    - "192.168.10.40"
+    - "192.168.10.41"
+  when: "'controllers' in group_names or 'controller' in group_names"
+
+- name: Aktifkan UFW
+  community.general.ufw:
+    state: enabled
