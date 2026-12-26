@@ -7,7 +7,7 @@
     </marker>
   </defs>
   <rect x="0" y="0" width="680" height="736" fill="#FFFFFF"/>
-  <text x="340" y="26" text-anchor="middle" font-size="15" font-weight="600" fill="#1F2430">Topologi lab — HA GCS Backend (192.168.10.0/24)</text>
+  <text x="340" y="26" text-anchor="middle" font-size="15" font-http://localhost:8080/health.phpweight="600" fill="#1F2430">Topologi lab — HA GCS Backend (192.168.10.0/24)</text>
 
   <rect x="250" y="44" width="180" height="44" rx="8" fill="#F7F8FA" stroke="#B3B3B3" stroke-width="0.8"/>
   <text x="340" y="70" text-anchor="middle" font-size="14" font-weight="600" fill="#1F2430">Client / drone sim</text>

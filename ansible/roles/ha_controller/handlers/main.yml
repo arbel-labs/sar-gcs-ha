@@ -1,0 +1,5 @@
+---
+- name: Restart keepalived controller
+  ansible.builtin.systemd:
+    name: keepalived
+    state: restarted

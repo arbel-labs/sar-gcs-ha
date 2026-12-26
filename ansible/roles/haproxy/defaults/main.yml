@@ -1,4 +1,14 @@
 ---
 haproxy_stats_port: 8404
+haproxy_admin_port: 8088
+admin_web_user: admin
+admin_web_pass: admin123
+# Daftar IP yang diizinkan mengakses Administrative Web Service & HAProxy Stats
+admin_allowed_ips:
+  - 127.0.0.1
+  - 192.168.10.1
+  - 192.168.10.40
+  - 192.168.10.41
+  - 192.168.10.45
 # Web server yang dikeluarkan dari backend walau masih ada di inventory (dipakai playbooks/scale-in.yml).
 haproxy_exclude_backends: []

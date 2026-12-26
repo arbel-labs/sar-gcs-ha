@@ -1,0 +1,33 @@
+---
+- name: Pasang Keepalived dan Git pada Ansible Controller
+  ansible.builtin.apt:
+    name:
+      - keepalived
+      - git
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Konfigurasi Keepalived Active-Standby untuk Controller (VIP {{ ctrl_vip_address }})
+  ansible.builtin.template:
+    src: keepalived-ctrl.conf.j2
+    dest: /etc/keepalived/keepalived.conf
+    owner: root
+    group: root
+    mode: "0640"
+    validate: keepalived --config-test -f %s
+  notify: Restart keepalived controller
+
+- name: Pastikan layanan Keepalived aktif di Controller
+  ansible.builtin.systemd:
+    name: keepalived
+    state: started
+    enabled: true
+
+- name: Pasang wrapper anti split-brain & concurrent execution (ansible-ha-run)
+  ansible.builtin.template:
+    src: ansible-ha-run.sh.j2
+    dest: /usr/local/bin/ansible-ha-run
+    owner: root
+    group: root
+    mode: "0755"

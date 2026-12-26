@@ -1,0 +1,7 @@
+---
+# Pertemuan 12: High Availability Ansible Controller (Keepalived Active-Standby + Git + Anti Concurrent)
+- name: Konfigurasi HA Ansible Controller (ctrl & ctrl2)
+  hosts: controller
+  become: true
+  roles:
+    - ha_controller

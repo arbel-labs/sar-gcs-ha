@@ -24,11 +24,33 @@ defaults
     timeout client  50s
     timeout server  50s
 
+userlist gcs_admins
+    user {{ admin_web_user }} insecure-password {{ admin_web_pass }}
+
+# ============================================================
+# 1. Public Web Service (pengguna umum melalui Load Balancer)
+# ============================================================
 frontend fe_web
     bind *:80
     # Dijawab HAProxy sendiri (tidak diteruskan ke web). Dipakai Keepalived untuk cek "HAProxy hidup".
     monitor-uri /lb-health
+    # Blokir akses ke jalur /admin dari Public Web Service
+    acl is_admin_path path_beg /admin
+    http-request deny deny_status 403 if is_admin_path
     # Tandai LB mana yang meneruskan request: terlihat di dashboard dan di header respons.
+    http-request set-header X-Via-LB {{ inventory_hostname }}
+    http-response set-header X-Via-LB {{ inventory_hostname }}
+    default_backend be_web
+
+# ============================================================
+# 2. Administrative Web Service (jalur terbatas khusus admin)
+# ============================================================
+frontend fe_admin
+    bind *:{{ haproxy_admin_port }}
+    acl is_admin_ip src {{ admin_allowed_ips | join(' ') }}
+    acl is_admin_auth http_auth(gcs_admins)
+    http-request deny deny_status 403 if !is_admin_ip
+    http-request auth realm "GCS Administrative Web Service" if !is_admin_auth
     http-request set-header X-Via-LB {{ inventory_hostname }}
     http-response set-header X-Via-LB {{ inventory_hostname }}
     default_backend be_web
@@ -45,7 +67,10 @@ backend be_web
 
 listen stats
     bind *:{{ haproxy_stats_port }}
+    acl is_admin_ip src {{ admin_allowed_ips | join(' ') }}
+    http-request deny deny_status 403 if !is_admin_ip
     stats enable
     stats uri /stats
+    stats auth {{ admin_web_user }}:{{ admin_web_pass }}
     stats refresh 5s
     stats show-node

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Wrapper HA Ansible Controller (Pertemuan 12):
+# 1. Mencegah split-brain: hanya boleh jalan di controller yang sedang memegang VIP {{ ctrl_vip_address }}.
+# 2. Sinkronisasi Git: menampilkan commit/branch aktif (dan pull opsional jika remote tersedia).
+# 3. Mencegah concurrent execution: menggunakan flock agar tidak ada 2 playbook jalan bersamaan.
+set -euo pipefail
+
+CTRL_VIP="{{ ctrl_vip_address }}"
+LOCK_FILE="/tmp/ansible-ha-controller.lock"
+
+if ! ip -4 addr show | grep -q "${CTRL_VIP}/"; then
+  echo "[HA-CTRL] DITOLAK: Node $(hostname) berstatus STANDBY (tidak memegang VIP ${CTRL_VIP})." >&2
+  echo "[HA-CTRL] Jalankan perintah ini dari controller yang sedang ACTIVE." >&2
+  exit 1
+fi
+
+echo "[HA-CTRL] OK: Node $(hostname) adalah ACTIVE controller (VIP ${CTRL_VIP})."
+
+if [ -d /vagrant/.git ]; then
+  git config --global --add safe.directory /vagrant 2>/dev/null || true
+  BRANCH=$(git -C /vagrant rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
+  COMMIT=$(git -C /vagrant rev-parse --short HEAD 2>/dev/null || echo "unknown")
+  echo "[HA-CTRL] Git sync state: branch=${BRANCH} commit=${COMMIT}"
+fi
+
+export ANSIBLE_CONFIG=/vagrant/ansible/ansible.cfg
+cd /vagrant/ansible
+
+exec flock -n "$LOCK_FILE" "$@"

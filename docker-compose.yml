@@ -1,0 +1,146 @@
+x-node-common: &node-common
+  build:
+    context: ./docker
+    dockerfile: Dockerfile
+  image: jarkom-ubuntu2404:latest
+  privileged: true
+  tmpfs:
+    - /run
+    - /run/lock
+  volumes:
+    - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    - .:/vagrant
+  restart: unless-stopped
+
+services:
+  ctrl:
+    <<: *node-common
+    container_name: jarkom-ctrl
+    hostname: ctrl
+    ports:
+      - "127.0.0.1:2240:22"
+      - "127.0.0.1:8090:8090"
+    networks:
+      lab_net:
+        ipv4_address: 192.168.10.40
+
+  ctrl2:
+    <<: *node-common
+    container_name: jarkom-ctrl2
+    hostname: ctrl2
+    ports:
+      - "127.0.0.1:2241:22"
+    networks:
+      lab_net:
+        ipv4_address: 192.168.10.41
+
+  lb1:
+    <<: *node-common
+    container_name: jarkom-lb1
+    hostname: lb1
+    ports:
+      - "127.0.0.1:2211:22"
+      - "127.0.0.1:8080:80"
+      - "127.0.0.1:8088:8088"
+      - "127.0.0.1:8404:8404"
+    networks:
+      lab_net:
+        ipv4_address: 192.168.10.11
+
+  lb2:
+    <<: *node-common
+    container_name: jarkom-lb2
+    hostname: lb2
+    ports:
+      - "127.0.0.1:2212:22"
+      - "127.0.0.1:8081:80"
+      - "127.0.0.1:8089:8088"
+      - "127.0.0.1:8405:8404"
+    networks:
+      lab_net:
+        ipv4_address: 192.168.10.12
+
+  web1:
+    <<: *node-common
+    container_name: jarkom-web1
+    hostname: web1
+    networks:
+      lab_net:
+        ipv4_address: 192.168.10.21
+
+  web2:
+    <<: *node-common
+    container_name: jarkom-web2
+    hostname: web2
+    networks:
+      lab_net:
+        ipv4_address: 192.168.10.22
+
+  web3:
+    <<: *node-common
+    container_name: jarkom-web3
+    hostname: web3
+    networks:
+      lab_net:
+        ipv4_address: 192.168.10.23
+
+  db1:
+    <<: *node-common
+    container_name: jarkom-db1
+    hostname: db1
+    networks:
+      lab_net:
+        ipv4_address: 192.168.10.31
+
+  db2:
+    <<: *node-common
+    container_name: jarkom-db2
+    hostname: db2
+    networks:
+      lab_net:
+        ipv4_address: 192.168.10.32
+
+  db3:
+    <<: *node-common
+    container_name: jarkom-db3
+    hostname: db3
+    networks:
+      lab_net:
+        ipv4_address: 192.168.10.33
+
+  # Node opsional Fase 5 (scale-out): docker compose --profile scale up -d
+  web4:
+    <<: *node-common
+    container_name: jarkom-web4
+    hostname: web4
+    profiles: ["scale"]
+    networks:
+      lab_net:
+        ipv4_address: 192.168.10.24
+
+  db4:
+    <<: *node-common
+    container_name: jarkom-db4
+    hostname: db4
+    profiles: ["scale"]
+    networks:
+      lab_net:
+        ipv4_address: 192.168.10.34
+
+  # Node opsional Fase 6 (edge mesh): docker compose --profile edge up -d
+  edge:
+    <<: *node-common
+    container_name: jarkom-edge
+    hostname: edge
+    profiles: ["edge"]
+    networks:
+      lab_net:
+        ipv4_address: 192.168.10.50
+
+networks:
+  lab_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 192.168.10.0/24
+          gateway: 192.168.10.1

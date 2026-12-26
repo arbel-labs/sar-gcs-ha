@@ -8,6 +8,7 @@
 lab_prefix: 24
 lab_network: 192.168.10.0/24
 vip_address: 192.168.10.10
+ctrl_vip_address: 192.168.10.45
 timezone: Asia/Jakarta
 
 # --- Jam (chrony, role common) ---

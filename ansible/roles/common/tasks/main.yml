@@ -28,6 +28,7 @@
   ansible.builtin.apt:
     name: chrony
     state: present
+  when: ansible_virtualization_type | default('') != 'docker'
 
 - name: Konfigurasi chrony (ctrl = server NTP lab, node lain = client)
   ansible.builtin.template:
@@ -37,18 +38,21 @@
     group: root
     mode: "0644"
   notify: Restart chrony
+  when: ansible_virtualization_type | default('') != 'docker'
 
 - name: Layanan chrony aktif dan jalan saat boot
   ansible.builtin.systemd:
     name: chrony
     state: started
     enabled: true
+  when: ansible_virtualization_type | default('') != 'docker'
 
 # Urutan sengaja: daftarkan IP lab dulu, baru hapus baris 127.0.x.1,
 # supaya sudo tidak sempat gagal me-resolve hostname.
 - name: Daftarkan semua node lab di /etc/hosts
   ansible.builtin.blockinfile:
     path: /etc/hosts
+    unsafe_writes: true
     marker: "# {mark} LAB JARKOM (dikelola Ansible)"
     block: |
       {% for h in groups['all'] | sort %}
@@ -59,5 +63,6 @@
 - name: Hapus pemetaan hostname ke 127.0.1.1 / 127.0.2.1 (bikin Group Replication salah alamat)
   ansible.builtin.lineinfile:
     path: /etc/hosts
+    unsafe_writes: true
     regexp: '^127\.0\.[12]\.1\s'
     state: absent

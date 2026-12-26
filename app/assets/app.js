@@ -908,6 +908,49 @@
     lastRecentId = maxId;
   }
 
+  // ------------------------------------------------------------------ log server mati / hidup (persisten)
+  var SERVER_LOG_KEY = 'gcs.serverLogs';
+  var serverLogs = [];
+  try {
+    var savedLogs = JSON.parse(localStorage.getItem(SERVER_LOG_KEY) || '[]');
+    if (Array.isArray(savedLogs)) { serverLogs = savedLogs.slice(0, 50); }
+  } catch (e) {}
+
+  function renderServerLogs() {
+    var ul = $('server-log');
+    if (!ul) { return; }
+    ul.innerHTML = '';
+    if (!serverLogs.length) {
+      ul.appendChild(el('li', 'server-log__empty', 'Belum ada perubahan status server.'));
+      return;
+    }
+    serverLogs.forEach(function (item) {
+      var li = el('li', 'server-log__item');
+      li.appendChild(el('time', '', item.time));
+      li.appendChild(el('span', 'server-log__tag server-log__tag--' + item.state, item.state === 'down' ? 'MATI' : 'HIDUP'));
+      var msg = el('span', 'server-log__msg', item.name + (item.note ? ' · ' + item.note : ''));
+      msg.title = item.time + ' — ' + item.name + (item.note ? ' (' + item.note + ')' : '');
+      li.appendChild(msg);
+      ul.appendChild(li);
+    });
+  }
+
+  function recordServerLog(state, name, note) {
+    serverLogs.unshift({ time: hhmmss(new Date()), state: state, name: name, note: note || '' });
+    if (serverLogs.length > 50) { serverLogs.length = 50; }
+    try { localStorage.setItem(SERVER_LOG_KEY, JSON.stringify(serverLogs)); } catch (e) {}
+    renderServerLogs();
+  }
+
+  if ($('btn-clear-log')) {
+    $('btn-clear-log').addEventListener('click', function () {
+      serverLogs = [];
+      try { localStorage.removeItem(SERVER_LOG_KEY); } catch (e) {}
+      renderServerLogs();
+    });
+  }
+  renderServerLogs();
+
   // ------------------------------------------------------------------ linimasa kejadian
   /** kind: ok | warn | bad | info. title selalu tampil; detail hanya di mode Detail. */
   function addEvent(kind, title, detail) {
@@ -950,8 +993,14 @@
     var plb = byName(prev.lbs);
     cur.lbs.forEach(function (lb) {
       var p = plb[lb.name];
-      if (p && p.haproxy && !lb.haproxy) { addEvent('bad', 'HAProxy ' + lb.name + ' tidak menjawab', 'Kalau ia memegang VIP, Keepalived memindahkannya ke rekannya.'); }
-      if (p && !p.haproxy && lb.haproxy) { addEvent('ok', 'HAProxy ' + lb.name + ' menjawab lagi'); }
+      if (p && p.haproxy && !lb.haproxy) {
+        addEvent('bad', 'HAProxy ' + lb.name + ' tidak menjawab', 'Kalau ia memegang VIP, Keepalived memindahkannya ke rekannya.');
+        recordServerLog('down', lb.name, 'Load Balancer');
+      }
+      if (p && !p.haproxy && lb.haproxy) {
+        addEvent('ok', 'HAProxy ' + lb.name + ' menjawab lagi');
+        recordServerLog('up', lb.name, 'Load Balancer');
+      }
     });
 
     var pw = byName(prev.webs);
@@ -959,9 +1008,15 @@
       var p = pw[w.name];
       if (!p) { addEvent('info', w.name + ' bergabung', 'Masuk daftar server aplikasi.'); return; }
       if (p.state === w.state || w.state === 'UNKNOWN' || p.state === 'UNKNOWN') { return; }
-      if (w.state === 'UP') { addEvent('ok', w.name + ' sehat lagi', 'Kembali menerima permintaan.'); }
-      else if (w.state === 'DOWN') { addEvent('bad', w.name + ' mati', 'Permintaan dialihkan ke server aplikasi lain.'); }
-      else { addEvent('warn', w.name + ' sedang perawatan'); }
+      if (w.state === 'UP') {
+        addEvent('ok', w.name + ' sehat lagi', 'Kembali menerima permintaan.');
+        recordServerLog('up', w.name, 'Web Server');
+      } else if (w.state === 'DOWN') {
+        addEvent('bad', w.name + ' mati', 'Permintaan dialihkan ke server aplikasi lain.');
+        recordServerLog('down', w.name, 'Web Server');
+      } else {
+        addEvent('warn', w.name + ' sedang perawatan');
+      }
     });
 
     if (prev.db.ok && !cur.db.ok) { addEvent('bad', 'Status database tidak terbaca'); }
@@ -980,10 +1035,12 @@
         if (p.state === m.state) { return; }
         if (m.state === 'ONLINE') {
           addEvent('ok', m.name + ' kembali bergabung', m.role === 'PRIMARY' ? 'Sebagai database utama.' : 'Sebagai cadangan.');
+          recordServerLog('up', m.name, m.role === 'PRIMARY' ? 'DB Primary' : 'DB Secondary');
         } else if (m.state === 'RECOVERING') {
           addEvent('warn', m.name + ' sedang pulih', 'Menyusul data yang tertinggal.');
         } else if (p.state === 'ONLINE') {
           addEvent('bad', m.name + ' keluar dari cluster', 'Node database lain tetap melayani.');
+          recordServerLog('down', m.name, 'Database');
         }
       });
       Object.keys(pm).forEach(function (name) {

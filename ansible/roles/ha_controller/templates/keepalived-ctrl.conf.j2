@@ -1,0 +1,31 @@
+# Keepalived untuk HA Ansible Controller (Pertemuan 12)
+# Active-Standby: ctrl (priority 150) <-> ctrl2 (priority 100), VIP {{ ctrl_vip_address }}
+global_defs {
+    router_id {{ inventory_hostname }}
+    enable_script_security
+    script_user root
+}
+
+vrrp_instance VI_CTRL {
+    state {{ 'MASTER' if (ctrl_keepalived_priority | default(100) | int) >= 150 else 'BACKUP' }}
+    interface {{ lab_interface }}
+    virtual_router_id 52
+    priority {{ ctrl_keepalived_priority | default(100) }}
+    advert_int 1
+
+    unicast_src_ip {{ ansible_host }}
+    unicast_peer {
+{% for host in groups['controller'] if host != inventory_hostname %}
+        {{ hostvars[host]['ansible_host'] }}
+{% endfor %}
+    }
+
+    authentication {
+        auth_type PASS
+        auth_pass {{ vault_keepalived_auth_pass }}
+    }
+
+    virtual_ipaddress {
+        {{ ctrl_vip_address }}/{{ lab_prefix }} dev {{ lab_interface }}
+    }
+}

@@ -327,6 +327,16 @@ function asset(string $path): string
     </div>
 
     <div class="groups" id="servers"></div>
+
+    <div class="server-log" id="server-log-box" aria-label="Log server mati dan hidup">
+      <div class="server-log__head">
+        <strong>Log Mati / Hidup</strong>
+        <button type="button" class="server-log__clear" id="btn-clear-log" title="Bersihkan log">Hapus</button>
+      </div>
+      <ol class="server-log__list" id="server-log">
+        <li class="server-log__empty">Belum ada perubahan status server.</li>
+      </ol>
+    </div>
   </aside>
 </div>
 
