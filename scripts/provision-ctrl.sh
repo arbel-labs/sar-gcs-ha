@@ -65,7 +65,7 @@ vault_app_db_password: "$(randstr 24)"
 # Keepalived memotong auth_pass jadi 8 karakter, jadi sengaja dibuat 8.
 vault_keepalived_auth_pass: "$(randstr 8)"
 EOF
-  ansible-vault encrypt --vault-password-file "$LAB_DIR/vault_pass" --output "$VAULT_FILE" "$TMP"
+  env -u ANSIBLE_CONFIG ansible-vault encrypt --vault-password-file "$LAB_DIR/vault_pass" --output "$VAULT_FILE" "$TMP"
   rm -f "$TMP"
   log "vault.yml dibuat dan dienkripsi."
 elif ! ansible-vault view --vault-password-file "$LAB_DIR/vault_pass" "$VAULT_FILE" >/dev/null 2>&1; then
