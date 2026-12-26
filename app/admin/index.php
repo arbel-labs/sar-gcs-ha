@@ -53,8 +53,8 @@ $adminUser  = $_SERVER['PHP_AUTH_USER'] ?? 'admin';
       <div class="kv"><span>Backend Web Server</span><strong><?= htmlspecialchars($serverName) ?></strong></div>
     </div>
     <div class="actions">
-      <a class="btn" href="http://localhost:8404/stats" target="_blank" rel="noopener">Buka HAProxy Stats (Admin)</a>
-      <a class="btn btn--ghost" href="http://localhost:8080/" target="_blank" rel="noopener">Buka Public Web Service</a>
+      <a class="btn" href="http://192.168.10.10:8404/stats" target="_blank" rel="noopener">Buka HAProxy Stats (Admin)</a>
+      <a class="btn btn--ghost" href="http://192.168.10.10/" target="_blank" rel="noopener">Buka Public Web Service</a>
     </div>
   </div>
 

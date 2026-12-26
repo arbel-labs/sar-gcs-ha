@@ -16,8 +16,10 @@ BOX = "bento/ubuntu-24.04"
 BOX_VERSION = "202510.26.0"
 
 NODES = [
-  { name: "ctrl", ip: "192.168.10.40", mem: 1024 },
-  { name: "lb1",  ip: "192.168.10.11", mem: 512 },
+  { name: "ctrl",  ip: "192.168.10.40", mem: 1024 },
+  # Pertemuan 12: Ansible Controller cadangan (HA Controller Active-Standby dengan Keepalived + Git)
+  { name: "ctrl2", ip: "192.168.10.41", mem: 1024 },
+  { name: "lb1",   ip: "192.168.10.11", mem: 512 },
   { name: "lb2",  ip: "192.168.10.12", mem: 512 },
   { name: "web1", ip: "192.168.10.21", mem: 512 },
   { name: "web2", ip: "192.168.10.22", mem: 512 },
@@ -67,8 +69,8 @@ Vagrant.configure("2") do |config|
         vb.customize ["setextradata", :id, "VBoxInternal/Devices/VMMDev/0/Config/GetHostTimeDisabled", "1"]
       end
 
-      if n[:name] == "ctrl"
-        # Ansible mengabaikan ansible.cfg di folder world-writable, jadi shared folder di ctrl
+      if ["ctrl", "ctrl2"].include?(n[:name])
+        # Ansible mengabaikan ansible.cfg di folder world-writable, jadi shared folder di ctrl/ctrl2
         # di-mount dengan izin 775/664.
         node.vm.synced_folder ".", "/vagrant", mount_options: ["dmode=775", "fmode=664"]
         node.vm.provision "shell", path: "scripts/provision-ctrl.sh"
