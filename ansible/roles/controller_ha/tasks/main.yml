@@ -1,0 +1,60 @@
+---
+# Role controller_ha (Pertemuan 12): High Availability Ansible Controller (Active-Standby).
+# - Keepalived mengelola VIP 192.168.10.42 antara ctrl (.40 MASTER) dan ctrl2 (.41 BACKUP).
+# - Git sync menjaga playbook & inventory konsisten di /opt/ansible-sync.
+# - Wrapper /usr/local/bin/ansible-ha-run memastikan hanya controller pemegang VIP yang bisa
+#   menjalankan playbook dan mencegah eksekusi bersamaan (flock).
+
+- name: Pasang Keepalived dan Git di controller
+  ansible.builtin.apt:
+    name:
+      - keepalived
+      - git
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Konfigurasi Keepalived untuk Ansible Controller VIP (192.168.10.42)
+  ansible.builtin.template:
+    src: keepalived-ctrl.conf.j2
+    dest: /etc/keepalived/keepalived.conf
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart keepalived
+
+- name: Aktifkan dan jalankan Keepalived di controller
+  ansible.builtin.systemd:
+    name: keepalived
+    state: started
+    enabled: true
+
+- name: Siapkan direktori Git sync (/opt/ansible-sync)
+  ansible.builtin.file:
+    path: /opt/ansible-sync
+    state: directory
+    owner: vagrant
+    group: vagrant
+    mode: "0755"
+
+- name: Pasang skrip sinkronisasi Git (sync-ansible.sh)
+  ansible.builtin.copy:
+    src: sync-ansible.sh
+    dest: /usr/local/bin/sync-ansible.sh
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Jalankan sinkronisasi awal Git ke /opt/ansible-sync
+  ansible.builtin.command: /usr/local/bin/sync-ansible.sh
+  become: true
+  become_user: vagrant
+  changed_when: false
+
+- name: Pasang wrapper anti-concurrent execution (ansible-ha-run)
+  ansible.builtin.copy:
+    src: ansible-ha-run
+    dest: /usr/local/bin/ansible-ha-run
+    owner: root
+    group: root
+    mode: "0755"

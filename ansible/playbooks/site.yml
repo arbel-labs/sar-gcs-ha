@@ -65,3 +65,17 @@
   roles:
     - role: uji_api
       tags: [uji]
+
+- name: High Availability Ansible Controller (Pertemuan 12)
+  hosts: controllers
+  become: true
+  roles:
+    - role: controller_ha
+      tags: [controller_ha]
+
+- name: Pembatasan akses firewall antar-tier (Pertemuan 9)
+  hosts: all
+  become: true
+  roles:
+    - role: firewall
+      tags: [firewall]

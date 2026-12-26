@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Wrapper eksekusi Ansible HA (Pertemuan 12):
+# 1. Memastikan hanya controller yang sedang memegang VIP 192.168.10.42 (ACTIVE) yang boleh berjalan.
+# 2. Menggunakan flock untuk mencegah eksekusi playbook secara bersamaan (concurrent execution).
+set -euo pipefail
+
+CTRL_VIP="192.168.10.42"
+LOCK_FILE="/tmp/ansible-ha.lock"
+
+if ! ip -4 addr show | grep -q "${CTRL_VIP}/"; then
+  echo "[DITOLAK] Node $(hostname) saat ini STANDBY (tidak memegang VIP ${CTRL_VIP})." >&2
+  echo "Jalankan perintah dari controller ACTIVE pemegang VIP ${CTRL_VIP}." >&2
+  exit 1
+fi
+
+if [ $# -eq 0 ]; then
+  echo "Pemakaian: ansible-ha-run <perintah ansible-playbook ...>" >&2
+  exit 2
+fi
+
+exec flock -n "$LOCK_FILE" "$@"
