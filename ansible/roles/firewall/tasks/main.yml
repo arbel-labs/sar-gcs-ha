@@ -91,7 +91,14 @@
     src: "{{ item.0 }}"
     port: "{{ item.1 }}"
     proto: tcp
-  loop: "{{ (groups['webservers'] | map('extract', hostvars, 'ansible_host') | list + groups['dbservers'] | map('extract', hostvars, 'ansible_host') | list + ['192.168.10.40', '192.168.10.41', lab_host_ip]) | product(['3306', '33060']) | list }}"
+  loop: >-
+    {{
+      (
+        groups['webservers'] | map('extract', hostvars, 'ansible_host') | list
+        + groups['dbservers'] | map('extract', hostvars, 'ansible_host') | list
+        + ['192.168.10.40', '192.168.10.41', lab_host_ip]
+      ) | product(['3306', '33060']) | list
+    }}
   when: "'dbservers' in group_names"
 
 - name: "DB: izinkan Group Replication (33061) hanya antar node DB"
