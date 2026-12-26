@@ -28,7 +28,12 @@ mkdir -p "$LAB_DIR"
 log "install Ansible + alat uji + alat pemeriksa (lint)..."
 apt-get update -qq
 apt-get install -y -qq ansible apache2-utils iperf3 curl jq python3 iputils-clockdiff >/dev/null
-apt-get install -y -qq yamllint ansible-lint shellcheck php-cli >/dev/null
+# Alat pemeriksa scripts/lint.sh: sama dengan yang dipasang CI (.github/workflows/ci.yml), ditambah node yang
+# sudah ada di runner CI, supaya lint di ctrl menjalankan semua pemeriksaan CI (tanpa [SKIP]). haproxy dan
+# keepalived di ctrl hanya untuk memvalidasi config LB hasil template; layanannya dimatikan.
+apt-get install -y -qq yamllint ansible-lint shellcheck php-cli haproxy keepalived >/dev/null
+apt-get install -y -qq --no-install-recommends nodejs >/dev/null
+systemctl disable --now haproxy keepalived >/dev/null 2>&1 || true
 
 log "SSH key lab..."
 install -d -o vagrant -g vagrant -m 700 "$SSH_DIR"

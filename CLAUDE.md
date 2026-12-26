@@ -98,7 +98,8 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - Lab: `./scripts/start.sh` (cek disk → VM inti → Ansible siap → layanan → cluster DB → status, berakhir `[SIAP]`
   atau `[PERHATIAN]`; `--site` = sekalian site.yml), `./scripts/stop.sh` (menolak kalau web4/db4 masih aktif)
 - VM satu per satu: `vagrant up`, `vagrant up web4 db4`, `vagrant status`, `vagrant halt`
-- Sebelum commit: `./scripts/ctrl.sh bash /vagrant/scripts/lint.sh` (sama dengan CI)
+- Sebelum commit: `./scripts/ctrl.sh bash /vagrant/scripts/lint.sh` (sama dengan CI; di ctrl semua harus `[OK]`,
+  tanpa `[SKIP]`)
 - `./scripts/ctrl.sh ansible all -m ping`
 - `./scripts/ctrl.sh ansible-playbook playbooks/site.yml --tags common,web,haproxy` (tag per fase: lihat ROADMAP)
 - `./scripts/ctrl.sh ansible-playbook playbooks/site.yml` (semua) · tambah `--check --diff` untuk simulasi
@@ -221,6 +222,10 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   Kalau VM gagal boot, cek ini dulu.
 - `vagrant.exe` di Windows merusak tanda kutip ganda di dalam `vagrant ssh -c`. `scripts/ctrl.sh` karena itu
   mengirim perintah sebagai base64; jangan dikembalikan ke `-c "... ${CMD}"` biasa.
+- `keepalived -t` harus dijalankan sebagai root, seperti di LB dan `validate` di role. Sebagai user biasa,
+  keepalived tidak bisa berganti ke `script_user root`, menilai skrip cek tidak aman, dan menolak config yang benar
+  (rc 5); ini penyebab CI pertama gagal. `lint.sh` memakai `sudo -n`. haproxy, keepalived, dan node dipasang di ctrl
+  hanya untuk `lint.sh` (layanan haproxy/keepalived dimatikan), supaya lint di ctrl menjalankan semua pemeriksaan CI.
 - Fase 6: ECMP butuh `net.ipv4.fib_multipath_hash_policy=1` (hash L4), kalau tidak semua flow lewat satu jalur.
   sysctl berlaku per namespace: hash policy di A, `ip_forward` di B/C/D.
 - Fase 6: relay B/C wajib `send_redirects=0` dan A `accept_redirects=0`. Kalau tidak, relay mengirim ICMP redirect

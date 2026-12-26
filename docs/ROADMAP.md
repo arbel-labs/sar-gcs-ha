@@ -236,7 +236,8 @@ perubahan dicek otomatis sebelum dijalankan di VM. Selesai 2026-12-26, bukti: `d
   `config.vm.allow_fstab_modification = false`; `graceful_halt_timeout` tidak perlu dinaikkan.
 - [x] Kunci versi: `config.vm.box_version`; versi alat yang teruji dicatat di README.
 - [x] `scripts/lint.sh`: yamllint, ansible-lint, `--syntax-check`, `php -l`, shellcheck, py_compile. Dijalankan di
-  ctrl dan di GitHub Actions (`.github/workflows/ci.yml`).
+  ctrl dan di GitHub Actions (`.github/workflows/ci.yml`). ctrl memasang alat yang sama dengan CI (termasuk haproxy,
+  keepalived, node), jadi tidak ada pemeriksaan yang dilewati; `keepalived -t` dijalankan sebagai root.
 
 ```bash
 ./scripts/start.sh
@@ -255,7 +256,8 @@ perubahan dicek otomatis sebelum dijalankan di VM. Selesai 2026-12-26, bukti: `d
 
 ✅ ctrl menyala + lb1/web1 *saved* + 6 VM mati → `[SIAP]` dalam 418 s tanpa langkah manual. Jam: selisih terbesar
 terhadap ctrl 1–2 ms, 8 node `^* 192.168.10.40`. 48 dari 48 halt bersih (sebelumnya 4 dari 9 dipaksa mati, 363 s).
-`site.yml` `changed=0` di 9 host. `lint.sh` lulus di ctrl; CI dicek setelah push.
+`site.yml` `changed=0` di 9 host. `lint.sh` lulus di ctrl (10 pemeriksaan, tanpa `[SKIP]`). CI run pertama gagal
+(`keepalived -t` sebagai user biasa), diperbaiki; run kedua dicek setelah push.
 
 ## Fase 9 — Failover LB lebih cepat + uji kegagalan keras LB
 

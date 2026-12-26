@@ -429,6 +429,16 @@ Bukti dan angka: `docs/hasil/fase8-fondasi.md`.
 - **Lint + CI.** `scripts/lint.sh` memeriksa YAML, aturan Ansible (ansible-lint), sintaks playbook, PHP, skrip
   shell, dan Python dalam beberapa menit di ctrl. GitHub Actions menjalankan hal yang sama setiap push. Salah ketik
   ketahuan sebelum menyentuh VM. Analogi: pemeriksa ejaan sebelum surat dikirim.
+- **CI pertama merah, padahal lint di ctrl hijau.** Di ctrl haproxy dan keepalived belum terpasang, jadi validasi
+  config LB selalu `[SKIP]` dan baru benar-benar jalan di CI. Di sana `keepalived -t` gagal ("Disabling track script
+  chk_haproxy due to insecure"), padahal config-nya benar. Config meminta skrip cek dijalankan sebagai root
+  (`script_user root`), sedangkan CI menjalankan pemeriksaan sebagai user biasa. User biasa tidak bisa menjadi root,
+  jadi keepalived menganggap skrip itu tidak aman. Di LB keepalived berjalan sebagai root, dan config yang sama lulus.
+  Perbaikan: `lint.sh` menjalankan `keepalived -t` sebagai root (seperti `validate` di role), dan ctrl sekarang
+  memasang alat yang sama dengan CI, jadi tidak ada pemeriksaan yang dilewati. Pelajarannya: `[SKIP]` bukan "lulus",
+  tapi "belum diperiksa". Analogi: staf magang diminta mengecek prosedur darurat yang berbunyi "dijalankan oleh
+  kepala gedung". Karena ia bukan kepala gedung, ia menandai prosedur itu "tidak bisa dijalankan", padahal
+  prosedurnya benar. Yang salah adalah siapa yang mengecek.
 - **Kunci versi.** `box_version` di Vagrantfile dan tabel "Versi yang teruji" di README membuat lab yang dibangun
   ulang bulan depan memakai bahan yang sama. Router/Shell 8.4.10 sedikit di bawah server 8.4.13 karena repo
   `mysql-tools` belum punya versi yang lebih baru; kombinasi ini lulus semua uji.

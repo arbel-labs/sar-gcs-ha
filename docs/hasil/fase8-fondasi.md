@@ -12,7 +12,7 @@ Diuji 24–26 Desember 2026 di laptop yang sama dengan Fase 1–7: Windows 10, V
 | `chronyc tracking` semua node tersinkron, selisih < 10 ms; `chronyc sources` di node → ctrl | lulus: selisih terbesar terhadap ctrl 2 ms setelah boot dingin, 1 ms setelah lb1/web1 di-resume; 8 node `^* 192.168.10.40` (§3) |
 | `stop.sh` → semua VM poweroff tanpa "Forcing shutdown" | lulus: 48 dari 48 halt bersih (4 kali `stop.sh` + 2 kali halt 6 VM), 5–18 s per VM; sebelumnya 363 s dengan 4 dari 9 dipaksa (§2) |
 | `site.yml` run kedua → `changed=0` | lulus: 9 host `changed=0`, juga dengan role final (§4) |
-| `lint.sh` lulus di ctrl; CI hijau setelah push | lint lulus (§5); CI dicek setelah push |
+| `lint.sh` lulus di ctrl; CI hijau setelah push | lint lulus di ctrl, 10 pemeriksaan tanpa `[SKIP]` (§5). CI run pertama gagal (`keepalived -t` sebagai user biasa) → diperbaiki; run kedua dicek setelah push |
 
 ## 1. `start.sh` dan `stop.sh`
 
@@ -250,17 +250,47 @@ dibuat sekali, dan penanda bootstrap Router hanya ditulis saat bootstrap pertama
 [OK]    shellcheck (16 skrip)
 [OK]    php -l (6 berkas)
 [OK]    python parse (5 berkas)
-[SKIP]  node tidak terpasang
-[SKIP]  validasi config LB (butuh ansible + haproxy/keepalived)
+[OK]    node --check app.js
+[OK]    render template LB
+[OK]    haproxy -c (config hasil template)
+[OK]    keepalived -t (config hasil template)
 
 Semua pemeriksaan lulus.
 ```
 
-Hasil yang sama setelah perubahan terakhir (opsi pemulihan DB, pemeriksaan jam di `start.sh`).
+### CI run pertama gagal
 
-Di ctrl `node`, haproxy, dan keepalived tidak dipasang, jadi dua pemeriksaan itu dilewati. Keduanya jalan di CI:
-runner GitHub sudah membawa `node` (`node --check` untuk JS dashboard), dan workflow memasang haproxy + keepalived
-(`haproxy -c` / `keepalived -t` untuk config hasil template).
+Push pertama Fase 8 (`fda471b`) membuat CI merah di langkah `lint.sh`. Log lengkap CI hanya bisa diunduh dengan
+login, jadi kegagalannya ditirukan di ctrl. Sampai saat itu ctrl tidak punya haproxy, keepalived, dan node, sehingga
+`node --check` dan validasi config LB selalu `[SKIP]` di ctrl dan baru pertama kali benar-benar jalan di CI. Setelah
+haproxy dan keepalived dipasang di ctrl (versi sama dengan CI: haproxy 2.8.30, keepalived 2.2.8), kegagalannya
+muncul:
+
+```
+[GAGAL] keepalived -t (config hasil template)
+        Disabling track script chk_haproxy due to insecure
+```
+
+| Config hasil template | `keepalived -t` dijalankan sebagai | rc |
+|---|---|---|
+| asli (`script_user root`) | user biasa (seperti CI) | 5 |
+| asli (`script_user root`) | root (seperti di lb1/lb2 dan `validate` di role) | 0 |
+| `script_user vagrant` | user biasa | 0 |
+
+Config-nya benar. Keepalived memeriksa apakah skrip cek (`curl ... /lb-health`) bisa dijalankan sebagai
+`script_user root`. Proses yang bukan root tidak bisa berganti menjadi root, jadi skrip itu dinilai tidak aman dan
+dimatikan, dan `keepalived -t` menghitungnya sebagai kesalahan config. Perbaikan:
+
+- `lint.sh` menjalankan `keepalived -t` sebagai root (`sudo -n`; kalau tidak bisa → `[SKIP]` dengan alasannya),
+  sama seperti di LB dan `validate` di role keepalived.
+- `provision-ctrl.sh` memasang haproxy, keepalived, dan node di ctrl (layanan haproxy/keepalived dimatikan), jadi
+  lint di ctrl menjalankan semua pemeriksaan CI. `[SKIP]` di ctrl sekarang berarti ada yang salah.
+
+Uji setelah perbaikan, semuanya di ctrl: `vagrant provision ctrl` dengan skrip baru (haproxy/keepalived `disabled`
+dan `inactive`, port 80/8404 tidak dipakai, node 18.19.1), `lint.sh` di folder repo (hasil di atas), dan `lint.sh`
+di clone bersih repo dengan perbaikan diterapkan (seperti `actions/checkout`): keduanya lulus. Uji negatif:
+`virtual_router_id 999` di template → `[GAGAL]` dengan pesan `VRID '999' not valid - must be between 1 & 255`, jadi
+menjalankan sebagai root tidak melonggarkan pemeriksaan. CI run kedua dicek setelah perbaikan di-push.
 
 ## 6. Insiden: disk laptop penuh
 

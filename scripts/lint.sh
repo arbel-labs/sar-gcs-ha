@@ -6,7 +6,7 @@
 #
 # Yang dicek: YAML (yamllint), Ansible (syntax-check + ansible-lint), PHP (php -l), shell (shellcheck),
 # Python (parse), JavaScript (node --check), dan config LB hasil template (haproxy -c, keepalived -t).
-# Alat yang tidak terpasang dilewati dengan [SKIP]; CI memasang semuanya.
+# Alat yang tidak terpasang dilewati dengan [SKIP]; CI dan ctrl (scripts/provision-ctrl.sh) memasang semuanya.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 ROOT=$(pwd)
@@ -75,8 +75,16 @@ if ada ansible-playbook && { ada haproxy || ada keepalived; }; then
       cek "haproxy -c (config hasil template)" hacheck
     else skip "haproxy tidak terpasang"; fi
     if ada keepalived; then
-      kacheck() { local f; for f in "$TMP"/keepalived-*.conf; do keepalived -t -f "$f" || return 1; done; }
-      cek "keepalived -t (config hasil template)" kacheck
+      # keepalived -t dijalankan sebagai root, sama seperti di LB dan seperti `validate` di role keepalived. Sebagai
+      # user biasa, keepalived tidak bisa berganti ke `script_user root`, jadi skrip cek chk_haproxy dinilai tidak
+      # aman dan config ditolak (rc 5) walaupun config-nya benar.
+      if [ "$(id -u)" -eq 0 ]; then ka=(keepalived)
+      elif sudo -n true 2>/dev/null; then ka=(sudo -n keepalived)
+      else ka=(); fi
+      if [ "${#ka[@]}" -gt 0 ]; then
+        kacheck() { local f; for f in "$TMP"/keepalived-*.conf; do "${ka[@]}" -t -f "$f" || return 1; done; }
+        cek "keepalived -t (config hasil template)" kacheck
+      else skip "keepalived -t (butuh root atau sudo tanpa password)"; fi
     else skip "keepalived tidak terpasang"; fi
   fi
 else skip "validasi config LB (butuh ansible + haproxy/keepalived)"; fi
