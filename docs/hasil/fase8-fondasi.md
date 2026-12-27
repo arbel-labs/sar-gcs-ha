@@ -12,7 +12,7 @@ Diuji 24–26 Desember 2026 di laptop yang sama dengan Fase 1–7: Windows 10, V
 | `chronyc tracking` semua node tersinkron, selisih < 10 ms; `chronyc sources` di node → ctrl | lulus: selisih terbesar terhadap ctrl 2 ms setelah boot dingin, 1 ms setelah lb1/web1 di-resume; 8 node `^* 192.168.10.40` (§3) |
 | `stop.sh` → semua VM poweroff tanpa "Forcing shutdown" | lulus: 48 dari 48 halt bersih (4 kali `stop.sh` + 2 kali halt 6 VM), 5–18 s per VM; sebelumnya 363 s dengan 4 dari 9 dipaksa (§2) |
 | `site.yml` run kedua → `changed=0` | lulus: 9 host `changed=0`, juga dengan role final (§4) |
-| `lint.sh` lulus di ctrl; CI hijau setelah push | lint lulus di ctrl, 10 pemeriksaan tanpa `[SKIP]` (§5). CI run 1 dan 2 gagal (`keepalived -t` tanpa root; Ansible bawaan runner menutupi Ansible apt) → diperbaiki; run 3 dicek setelah push |
+| `lint.sh` lulus di ctrl; CI hijau setelah push | lint lulus di ctrl, 10 pemeriksaan tanpa `[SKIP]` (§5). CI run 1 dan 2 gagal (`keepalived -t` tanpa root; Ansible bawaan runner menutupi Ansible apt) → diperbaiki → CI run 3 hijau (`b0fa154`) |
 
 ## 1. `start.sh` dan `stop.sh`
 
@@ -313,7 +313,11 @@ itu dan urutan `PATH` yang sama:
 
 Perbaikan: `ci.yml` menjalankan `lint.sh` dengan `PATH="/usr/sbin:/usr/bin:$PATH"`, jadi yang dipakai alat dari apt,
 sama dengan lab. `lint.sh` juga menulis alasan kegagalan sebagai anotasi GitHub (`::error`), yang bisa dibaca tanpa
-login, supaya kegagalan berikutnya tidak perlu ditebak. CI run 3 dicek setelah push.
+login, supaya kegagalan berikutnya tidak perlu ditebak.
+
+Setelah commit `b0fa154` di-push, CI run 3 hijau (28 Desember 2026): job `lint` lulus dalam 65 detik, 18 detik di
+antaranya `lint.sh`. Di halaman Actions, run 1, 2, dan 3 di branch `main` ini bernomor #1, #7, dan #8; nomor di
+antaranya milik branch lain.
 
 ## 6. Insiden: disk laptop penuh
 
