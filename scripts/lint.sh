@@ -15,11 +15,17 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
 ada() { command -v "$1" >/dev/null 2>&1; }
-# cek <nama> <perintah...>: output perintah hanya ditampilkan kalau gagal.
+# cek <nama> <perintah...>: output perintah hanya ditampilkan kalau gagal. Di GitHub Actions alasannya juga ditulis
+# sebagai anotasi (::error), yang bisa dibaca tanpa login; log lengkap CI butuh login.
 cek() {
   local nama=$1 out; shift
   if out=$("$@" 2>&1); then echo "[OK]    $nama"; return 0; fi
-  echo "[GAGAL] $nama"; printf '%s\n' "$out" | sed 's/^/        /'; GAGAL=1; return 1
+  echo "[GAGAL] $nama"; printf '%s\n' "$out" | sed 's/^/        /'; GAGAL=1
+  if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    out=$(tail -n 15 <<<"$out"); out=${out//'%'/%25}; out=${out//$'\r'/}
+    echo "::error title=lint.sh ${nama%% (*}::${out//$'\n'/%0A}"
+  fi
+  return 1
 }
 skip() { echo "[SKIP]  $1"; }
 

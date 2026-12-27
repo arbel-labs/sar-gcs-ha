@@ -12,7 +12,7 @@ Diuji 24–26 Desember 2026 di laptop yang sama dengan Fase 1–7: Windows 10, V
 | `chronyc tracking` semua node tersinkron, selisih < 10 ms; `chronyc sources` di node → ctrl | lulus: selisih terbesar terhadap ctrl 2 ms setelah boot dingin, 1 ms setelah lb1/web1 di-resume; 8 node `^* 192.168.10.40` (§3) |
 | `stop.sh` → semua VM poweroff tanpa "Forcing shutdown" | lulus: 48 dari 48 halt bersih (4 kali `stop.sh` + 2 kali halt 6 VM), 5–18 s per VM; sebelumnya 363 s dengan 4 dari 9 dipaksa (§2) |
 | `site.yml` run kedua → `changed=0` | lulus: 9 host `changed=0`, juga dengan role final (§4) |
-| `lint.sh` lulus di ctrl; CI hijau setelah push | lint lulus di ctrl, 10 pemeriksaan tanpa `[SKIP]` (§5). CI run pertama gagal (`keepalived -t` sebagai user biasa) → diperbaiki; run kedua dicek setelah push |
+| `lint.sh` lulus di ctrl; CI hijau setelah push | lint lulus di ctrl, 10 pemeriksaan tanpa `[SKIP]` (§5). CI run 1 dan 2 gagal (`keepalived -t` tanpa root; Ansible bawaan runner menutupi Ansible apt) → diperbaiki; run 3 dicek setelah push |
 
 ## 1. `start.sh` dan `stop.sh`
 
@@ -258,13 +258,13 @@ dibuat sekali, dan penanda bootstrap Router hanya ditulis saat bootstrap pertama
 Semua pemeriksaan lulus.
 ```
 
-### CI run pertama gagal
+### CI run 1 gagal: `keepalived -t` tanpa root
 
 Push pertama Fase 8 (`fda471b`) membuat CI merah di langkah `lint.sh`. Log lengkap CI hanya bisa diunduh dengan
 login, jadi kegagalannya ditirukan di ctrl. Sampai saat itu ctrl tidak punya haproxy, keepalived, dan node, sehingga
 `node --check` dan validasi config LB selalu `[SKIP]` di ctrl dan baru pertama kali benar-benar jalan di CI. Setelah
-haproxy dan keepalived dipasang di ctrl (versi sama dengan CI: haproxy 2.8.30, keepalived 2.2.8), kegagalannya
-muncul:
+haproxy dan keepalived dipasang di ctrl (dari apt Ubuntu 24.04, seperti di CI: haproxy 2.8.30, keepalived 2.2.8),
+satu kegagalan muncul:
 
 ```
 [GAGAL] keepalived -t (config hasil template)
@@ -290,7 +290,30 @@ Uji setelah perbaikan, semuanya di ctrl: `vagrant provision ctrl` dengan skrip b
 dan `inactive`, port 80/8404 tidak dipakai, node 18.19.1), `lint.sh` di folder repo (hasil di atas), dan `lint.sh`
 di clone bersih repo dengan perbaikan diterapkan (seperti `actions/checkout`): keduanya lulus. Uji negatif:
 `virtual_router_id 999` di template → `[GAGAL]` dengan pesan `VRID '999' not valid - must be between 1 & 255`, jadi
-menjalankan sebagai root tidak melonggarkan pemeriksaan. CI run kedua dicek setelah perbaikan di-push.
+menjalankan sebagai root tidak melonggarkan pemeriksaan.
+
+### CI run 2 masih gagal: Ansible yang salah
+
+Perbaikan di atas benar, tapi belum lengkap. Kegagalan `keepalived -t` ditemukan dengan meniru CI di ctrl, lalu
+dianggap satu-satunya penyebab tanpa memastikan versi alat di runner. Daftar isi runner (`actions/runner-images`,
+image 20261129.29.1) menunjukkan runner sudah membawa ansible-core 2.21.6 dan yamllint 1.38.0 di `/opt/pipx_bin`,
+yang ada di depan `PATH`. Ansible 2.16.3 dari apt terpasang, tapi tidak terpakai. Ditirukan lagi di ctrl dengan versi
+itu dan urutan `PATH` yang sama:
+
+| Pemeriksaan | `fda471b` (run 1) | `14a4914` (run 2) | `/usr/bin` didahulukan |
+|---|---|---|---|
+| `ansible-playbook --syntax-check` | gagal | gagal | lulus |
+| `ansible-lint` | gagal | gagal | lulus |
+| `keepalived -t` | gagal | lulus | lulus |
+| 7 pemeriksaan lain | lulus | lulus | lulus |
+
+- `--syntax-check`: `couldn't resolve module/action 'community.general.timezone'`. ansible-core hanya berisi modul
+  inti; koleksi `community.general` ikut di paket apt `ansible`.
+- `ansible-lint`: `Ansible CLI (2.21.6) and python module (2.16.3) versions do not match`.
+
+Perbaikan: `ci.yml` menjalankan `lint.sh` dengan `PATH="/usr/sbin:/usr/bin:$PATH"`, jadi yang dipakai alat dari apt,
+sama dengan lab. `lint.sh` juga menulis alasan kegagalan sebagai anotasi GitHub (`::error`), yang bisa dibaca tanpa
+login, supaya kegagalan berikutnya tidak perlu ditebak. CI run 3 dicek setelah push.
 
 ## 6. Insiden: disk laptop penuh
 

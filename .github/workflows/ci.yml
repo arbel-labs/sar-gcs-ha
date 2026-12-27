@@ -1,7 +1,7 @@
 ---
 # Pemeriksaan otomatis setiap push / pull request: sama persis dengan scripts/lint.sh yang dijalankan di ctrl.
-# Runner Ubuntu 24.04 = versi OS yang sama dengan VM lab, jadi versi alat (Ansible, HAProxy, Keepalived)
-# sama dengan yang dipakai lab.
+# Runner Ubuntu 24.04 = versi OS yang sama dengan VM lab, jadi alat dari apt (Ansible, HAProxy, Keepalived)
+# versinya sama dengan yang dipakai lab.
 name: CI
 
 on:
@@ -22,5 +22,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq ansible ansible-lint yamllint shellcheck php-cli haproxy keepalived
 
+      # Runner membawa ansible-core dan yamllint sendiri di /opt/pipx_bin (lebih baru, tanpa koleksi
+      # community.general) yang ada di depan PATH. /usr/bin didahulukan supaya alat dari apt yang dipakai.
       - name: Jalankan scripts/lint.sh
-        run: bash scripts/lint.sh
+        run: PATH="/usr/sbin:/usr/bin:$PATH" bash scripts/lint.sh

@@ -224,8 +224,13 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   mengirim perintah sebagai base64; jangan dikembalikan ke `-c "... ${CMD}"` biasa.
 - `keepalived -t` harus dijalankan sebagai root, seperti di LB dan `validate` di role. Sebagai user biasa,
   keepalived tidak bisa berganti ke `script_user root`, menilai skrip cek tidak aman, dan menolak config yang benar
-  (rc 5); ini penyebab CI pertama gagal. `lint.sh` memakai `sudo -n`. haproxy, keepalived, dan node dipasang di ctrl
-  hanya untuk `lint.sh` (layanan haproxy/keepalived dimatikan), supaya lint di ctrl menjalankan semua pemeriksaan CI.
+  (rc 5); ini salah satu penyebab CI run 1 gagal. `lint.sh` memakai `sudo -n`. haproxy, keepalived, dan node
+  dipasang di ctrl hanya untuk `lint.sh` (layanan haproxy/keepalived dimatikan), supaya lint di ctrl menjalankan semua
+  pemeriksaan CI.
+- Runner GitHub membawa ansible-core dan yamllint sendiri di `/opt/pipx_bin` (di depan `PATH`, tanpa koleksi
+  `community.general`), sehingga alat dari apt tertutup. `ci.yml` menjalankan `lint.sh` dengan `/usr/bin` di depan;
+  jangan dihapus. Status dan alasan CI gagal bisa dibaca tanpa login lewat API publik (`actions/runs`, lalu
+  `check-runs/<job id>/annotations`); `gh` tidak terpasang dan log lengkap butuh login.
 - Fase 6: ECMP butuh `net.ipv4.fib_multipath_hash_policy=1` (hash L4), kalau tidak semua flow lewat satu jalur.
   sysctl berlaku per namespace: hash policy di A, `ip_forward` di B/C/D.
 - Fase 6: relay B/C wajib `send_redirects=0` dan A `accept_redirects=0`. Kalau tidak, relay mengirim ICMP redirect

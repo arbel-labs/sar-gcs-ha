@@ -439,6 +439,13 @@ Bukti dan angka: `docs/hasil/fase8-fondasi.md`.
   tapi "belum diperiksa". Analogi: staf magang diminta mengecek prosedur darurat yang berbunyi "dijalankan oleh
   kepala gedung". Karena ia bukan kepala gedung, ia menandai prosedur itu "tidak bisa dijalankan", padahal
   prosedurnya benar. Yang salah adalah siapa yang mengecek.
+- **CI kedua masih merah: alat yang dipakai bukan alat yang dipasang.** Runner GitHub sudah membawa Ansible sendiri
+  (ansible-core 2.21, tanpa modul tambahan `community.general`), dan foldernya ada di depan `PATH`, yaitu daftar
+  folder tempat Linux mencari program. Ansible 2.16 yang kita pasang dari apt jadi tidak pernah dipanggil. Perbaikan:
+  `ci.yml` menaruh `/usr/bin` paling depan. Pelajarannya: menemukan satu kesalahan belum berarti menemukan semua
+  penyebabnya; cocokkan dulu versi alat dengan tempat kegagalannya. Karena itu `lint.sh` sekarang menulis alasan
+  kegagalan di halaman CI. Analogi: kita membawa obeng sendiri, tapi montir mengambil obeng dari laci teratas
+  bengkel, yang ukurannya lain.
 - **Kunci versi.** `box_version` di Vagrantfile dan tabel "Versi yang teruji" di README membuat lab yang dibangun
   ulang bulan depan memakai bahan yang sama. Router/Shell 8.4.10 sedikit di bawah server 8.4.13 karena repo
   `mysql-tools` belum punya versi yang lebih baru; kombinasi ini lulus semua uji.
