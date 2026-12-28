@@ -1360,7 +1360,9 @@
   var UNIT = 0.0006;    // panjang sisi dasar dalam derajat (±65 m)
   var STEP = 0.00015;   // jarak tempuh per detik (±16 m/s)
   var DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];   // utara, timur, selatan, barat (dlat, dlon)
-  var sim = { running: false, timer: null, drones: [], sent: 0, failed: 0, failStreak: 0, endAt: 0 };
+  var OUTBOX_MAX = 300;    // laporan yang disimpan tiap drone (5 menit); kalau penuh, yang tertua dibuang
+  var DRAIN_MS = 30000;    // setelah simulasi berakhir, sisa antrean masih dikirim paling lama selama ini
+  var sim = { running: false, draining: false, timer: null, drones: [], sent: 0, waiting: false, endAt: 0, reason: '' };
   var SIM_BUTTONS = ['btn-sim-hero', 'btn-sim-map', 'btn-sim-spot'];
 
   function simAdvance(d) {
@@ -1378,38 +1380,81 @@
     d.rssi = Math.max(-95, Math.round(-45 - distM / 25 - Math.random() * 4));
   }
 
-  function simSend(d) {
-    var ctrl = window.AbortController ? new AbortController() : null;
-    var t = setTimeout(function () { if (ctrl) { ctrl.abort(); } }, 2500);
-    d.inflight = true;
-    return fetch('api/telemetry.php', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+  // Nomor unik laporan (UUID versi 4). crypto.randomUUID() hanya ada di halaman https, jadi disusun sendiri.
+  function uuid() {
+    var b = window.crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    var hex = Array.prototype.map.call(b, function (x) { return (x + 256).toString(16).slice(1); }).join('');
+    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+  }
+
+  // Laporan masuk antrean drone dulu, dan baru dihapus setelah server menjawab "tersimpan".
+  function simReport(d) {
+    if (d.outbox.length >= OUTBOX_MAX) { d.outbox.shift(); }
+    d.outbox.push({
+      at: performance.now(),
+      body: {
+        msg_id: uuid(),
         drone_id: d.id,
         lat: Math.round(d.lat * 1e6) / 1e6,
         lon: Math.round(d.lon * 1e6) / 1e6,
         battery: Math.round(d.battery),
         rssi: d.rssi
-      }),
+      }
+    });
+  }
+
+  // Kirim antrean satu drone, mulai dari yang tertua. Berhenti di kegagalan pertama; simTick berikutnya mencoba lagi
+  // dengan msg_id yang sama, jadi laporan yang ternyata sudah tersimpan tidak tercatat dua kali.
+  function simSend(d) {
+    if (d.inflight || d.outbox.length === 0) { return; }
+    var report = d.outbox[0];
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var t = setTimeout(function () { if (ctrl) { ctrl.abort(); } }, 2500);
+    report.body.age_s = Math.round(performance.now() - report.at) / 1000;
+    d.inflight = true;
+    fetch('api/telemetry.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(report.body),
       signal: ctrl ? ctrl.signal : undefined
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (body) {
         if (!r.ok || !body.ok) { throw new Error('gagal'); }
-        sim.sent++;
-        if (sim.failStreak > 0) { addEvent('ok', 'Laporan tersimpan lagi', 'Kali ini di ' + body.db_node + '.'); }
-        sim.failStreak = 0;
+        return body.db_node;
       });
-    }).catch(function () {
-      sim.failed++;
-      sim.failStreak++;
-      if (sim.failStreak === 1) {
-        addEvent('warn', 'Laporan ' + d.id + ' gagal disimpan', 'Biasa terjadi sesaat ketika database utama berpindah.');
+    }).then(function (node) {
+      if (d.outbox[0] === report) {   // bisa sudah bergeser kalau antrean penuh atau simulasi dimulai lagi
+        d.outbox.shift();
+        sim.sent++;
       }
-    }).then(function () {
+      if (sim.waiting && simQueued() === 0) {
+        sim.waiting = false;
+        addEvent('ok', 'Laporan tertunda sudah masuk semua', 'Tidak ada yang hilang. Sekarang disimpan di ' + node + '.');
+      }
+      return true;
+    }, function () {
+      if (!sim.waiting) {
+        sim.waiting = true;
+        addEvent('warn', 'Laporan ' + d.id + ' tertunda', 'Disimpan dulu di drone, lalu dikirim ulang otomatis.');
+      }
+      return false;
+    }).then(function (stored) {
       clearTimeout(t);
       d.inflight = false;
+      if (stored) { simSend(d); }
     });
+  }
+
+  function simQueued() {
+    return sim.drones.reduce(function (n, d) { return n + d.outbox.length; }, 0);
+  }
+
+  // Laporan yang sedang dalam perjalanan (satu per drone) belum dihitung menunggu, kecuali memang sedang tertunda.
+  function simCounts() {
+    var n = simQueued();
+    return fmt(sim.sent) + ' tersimpan' + (n > 0 && (sim.waiting || sim.draining) ? ' · ' + fmt(n) + ' menunggu' : '');
   }
 
   function simLabel(text, running) {
@@ -1430,28 +1475,36 @@
   }
 
   function simTick() {
+    if (sim.draining) {
+      sim.drones.forEach(simSend);
+      if (simQueued() === 0 || Date.now() >= sim.endAt) { simFinish(); } else { simStatus(sim.reason + ' · ' + simCounts()); }
+      return;
+    }
     if (Date.now() >= sim.endAt) {
       simStop('Simulasi selesai (' + SIM_MINUTES + ' menit)');
       return;
     }
     sim.drones.forEach(function (d) {
       simAdvance(d);
-      if (!d.inflight) { simSend(d); }
+      simReport(d);
+      simSend(d);
     });
     var left = Math.max(0, Math.round((sim.endAt - Date.now()) / 1000));
     var clock = Math.floor(left / 60) + ':' + pad(left % 60);
     simLabel('Hentikan simulasi (' + clock + ')', true);
-    simStatus('Simulasi berjalan · ' + fmt(sim.sent) + ' tersimpan · ' + sim.failed + ' gagal · sisa ' + clock);
+    simStatus('Simulasi berjalan · ' + simCounts() + ' · sisa ' + clock);
   }
 
   function simStart() {
     var starts = [[0.0016, -0.0021], [-0.0019, 0.0013], [0.0023, 0.0022]];
     sim.drones = starts.map(function (o, i) {
-      return { id: 'ELANG-' + (i + 1), lat: BASE.lat + o[0], lon: BASE.lon + o[1], dir: i % 4, leg: 0, legLen: 1, progress: 0, battery: 100 - i * 6, rssi: -50, inflight: false };
+      return { id: 'ELANG-' + (i + 1), lat: BASE.lat + o[0], lon: BASE.lon + o[1], dir: i % 4, leg: 0, legLen: 1, progress: 0, battery: 100 - i * 6, rssi: -50, inflight: false,
+        outbox: sim.drones[i] ? sim.drones[i].outbox : [] };   // sisa antrean simulasi sebelumnya ikut dikirim
     });
+    clearInterval(sim.timer);   // simulasi sebelumnya mungkin masih mengirim sisa antreannya
     sim.sent = 0;
-    sim.failed = 0;
-    sim.failStreak = 0;
+    sim.waiting = simQueued() > 0;
+    sim.draining = false;
     sim.endAt = Date.now() + SIM_MINUTES * 60 * 1000;
     sim.running = true;
     sim.timer = setInterval(simTick, 1000);
@@ -1460,12 +1513,23 @@
     simTick();
   }
 
+  // Drone berhenti terbang, tetapi laporan yang masih di antrean tetap dikirim dulu (simTick mode draining).
   function simStop(reason) {
-    clearInterval(sim.timer);
     sim.running = false;
+    sim.draining = true;
+    sim.reason = reason;
+    sim.endAt = Date.now() + DRAIN_MS;
     simLabel('Luncurkan drone simulasi', false);
-    simStatus(reason + ' · ' + fmt(sim.sent) + ' tersimpan · ' + sim.failed + ' gagal');
-    addEvent('info', reason, fmt(sim.sent) + ' laporan tersimpan, ' + sim.failed + ' gagal.');
+    simTick();
+  }
+
+  function simFinish() {
+    clearInterval(sim.timer);
+    sim.draining = false;
+    var lost = simQueued();
+    simStatus(sim.reason + ' · ' + fmt(sim.sent) + ' tersimpan' + (lost ? ' · ' + fmt(lost) + ' tidak terkirim' : ''));
+    addEvent(lost ? 'warn' : 'info', sim.reason,
+      fmt(sim.sent) + ' laporan tersimpan, ' + (lost ? fmt(lost) + ' tidak terkirim.' : 'tidak ada yang hilang.'));
   }
 
   SIM_BUTTONS.forEach(function (id) {
