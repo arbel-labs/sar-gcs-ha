@@ -131,8 +131,7 @@ try {
     $ro = db_connect('ro');
     $db['reader'] = (string) $ro->query('SELECT @@hostname')->fetch_row()[0];
 } catch (Throwable $e) {
-    $db['error'] = $e->getMessage();
-    $tele['error'] = $e->getMessage();
+    $db['error'] = $tele['error'] = public_error('status', $e);
 }
 
 if ($ro !== null) {
@@ -173,17 +172,18 @@ if ($ro !== null) {
         $db['quorum'] = ['online' => $online, 'total' => $total, 'need' => intdiv($total, 2) + 1];
         $db['ok'] = true;
     } catch (Throwable $e) {
-        $db['error'] = $e->getMessage();
+        $db['error'] = public_error('status cluster', $e);
     }
 
     try {
         $tele['total'] = (int) $ro->query('SELECT COUNT(*) FROM telemetry')->fetch_row()[0];
 
-        // Posisi terakhir tiap drone (maks 20 drone terbaru).
+        // Posisi terakhir tiap drone (maks 20 drone terbaru). Umurnya dihitung dari saat laporan dibuat, bukan saat
+        // tersimpan: laporan susulan dari antrean drone tidak boleh terlihat seperti posisi terbaru.
         $drones = $ro->query(
             'SELECT t.drone_id, t.lat, t.lon, t.battery, t.rssi, t.served_by, t.db_node, '
-            . "DATE_FORMAT(t.created_at, '%H:%i:%s') AS waktu, "
-            . 'TIMESTAMPDIFF(MICROSECOND, t.created_at, NOW(3)) / 1000000 AS age_s '
+            . "DATE_FORMAT(COALESCE(t.reported_at, t.created_at), '%H:%i:%s') AS waktu, "
+            . 'TIMESTAMPDIFF(MICROSECOND, COALESCE(t.reported_at, t.created_at), NOW(3)) / 1000000 AS age_s '
             . 'FROM telemetry t '
             . 'JOIN (SELECT drone_id, MAX(id) AS id FROM telemetry GROUP BY drone_id) m ON m.id = t.id '
             . 'ORDER BY t.id DESC LIMIT 20'
@@ -234,7 +234,7 @@ if ($ro !== null) {
         }
         $tele['ok'] = true;
     } catch (Throwable $e) {
-        $tele['error'] = $e->getMessage();
+        $tele['error'] = public_error('status telemetry', $e);
     }
     $ro->close();
 }

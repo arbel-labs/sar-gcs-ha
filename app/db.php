@@ -17,7 +17,11 @@ function app_config(): array
     return $cfg;
 }
 
-function db_connect(string $mode = 'rw'): mysqli
+/**
+ * Sambung ke Router. Batas waktu dalam detik (mysqli hanya menerima bilangan bulat): menyambung, dan menunggu tiap
+ * balasan server.
+ */
+function db_connect(string $mode = 'rw', int $connectTimeout = 3, int $readTimeout = 5): mysqli
 {
     $cfg = app_config();
     if ($cfg === []) {
@@ -31,8 +35,8 @@ function db_connect(string $mode = 'rw'): mysqli
     }
 
     // Gagal cepat saat failover supaya request tidak menggantung lama.
-    $db->options(MYSQLI_OPT_CONNECT_TIMEOUT, 3);
-    $db->options(MYSQLI_OPT_READ_TIMEOUT, 5);
+    $db->options(MYSQLI_OPT_CONNECT_TIMEOUT, $connectTimeout);
+    $db->options(MYSQLI_OPT_READ_TIMEOUT, $readTimeout);
 
     // Akun MySQL 8.4 memakai caching_sha2_password: login penuh lewat TCP butuh koneksi aman.
     // Router punya sertifikat self-signed, jadi pakai TLS tanpa verifikasi sertifikat (cukup untuk lab).
@@ -50,6 +54,16 @@ function db_connect(string $mode = 'rw'): mysqli
     );
     $db->set_charset('utf8mb4');
     return $db;
+}
+
+/**
+ * Catat error lengkap di log web server (/var/log/apache2/error.log) dan kembalikan kalimat umum untuk client.
+ * Pesan asli MySQL bisa memuat nama user, alamat host, atau potongan query, jadi tidak dikirim keluar.
+ */
+function public_error(string $where, Throwable $e): string
+{
+    error_log(sprintf('gcs %s: [%d] %s', $where, $e->getCode(), $e->getMessage()));
+    return 'database sedang tidak bisa dipakai (detail di log web server)';
 }
 
 function h(?string $s): string
