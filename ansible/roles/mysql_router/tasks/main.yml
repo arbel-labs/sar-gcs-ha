@@ -30,13 +30,22 @@
     mode: "0644"
   when: router_bootstrap is changed
 
+- name: Batas waktu Router menunggu node DB
+  ansible.builtin.lineinfile:
+    path: /etc/mysqlrouter/mysqlrouter.conf
+    regexp: "^{{ item.key }}="
+    line: "{{ item.key }}={{ item.value }}"
+    insertafter: '^\[DEFAULT\]'
+  loop: "{{ router_timeouts | dict2items }}"
+  notify: Restart mysqlrouter
+
 - name: Router aktif dan jalan saat boot
   ansible.builtin.systemd:
     name: mysqlrouter
     state: started
     enabled: true
 
-- name: Terapkan restart Router (kalau baru bootstrap)
+- name: Terapkan restart Router (kalau baru bootstrap atau konfigurasinya berubah)
   ansible.builtin.meta: flush_handlers
 
 - name: Tunggu port tulis Router (127.0.0.1:{{ router_rw_port }})
