@@ -4,6 +4,7 @@
 // - Node yang tercatat tapi sedang tidak ONLINE (mis. habis reboot) -> cluster.rejoinInstance().
 // - Node di JL_RECLONE yang tidak ONLINE (db-recover.yml -e db_recover_reclone=...) -> removeInstance (force), lalu
 //   addInstance dengan clone: data lama node itu dibuang dan disalin ulang dari anggota yang ONLINE.
+// - Terakhir, opsi cluster yang diandalkan aplikasi (consistency) dipastikan sama di semua node yang aktif.
 // Status dibaca lewat SQL (metadata + performance_schema) supaya tidak bergantung format cluster.status().
 // Penanda output: [OK] [CHANGED] [INFO] [WARN] [FATAL].
 
@@ -147,4 +148,31 @@ for (var k = 0; k < probes.length; k++) {
       }
     }
   }
+}
+
+// Setelah failover, PRIMARY baru menahan query sampai sisa transaksi dari PRIMARY lama selesai diterapkan. API telemetry
+// mengandalkannya: kiriman ulang dibandingkan dengan data yang sudah lengkap. Ini sudah bawaan MySQL 8.4, tetapi dijaga
+// di sini supaya tidak berubah diam-diam.
+var CONSISTENCY = 'BEFORE_ON_PRIMARY_FAILOVER';
+var different = [];
+MEMBERS.forEach(function (host) {
+  var m = null;
+  try {
+    m = mysql.getClassicSession(conn(host));
+    var row = rowsOf(m, 'SELECT MEMBER_STATE, @@group_replication_consistency FROM ' +
+      'performance_schema.replication_group_members WHERE MEMBER_ID = @@server_uuid')[0];
+    if (row && String(row[0]) === 'ONLINE' && String(row[1]) !== CONSISTENCY) {
+      different.push(host + '=' + row[1]);
+    }
+  } catch (e) {
+    println('[INFO] ' + host + ': consistency tidak bisa dibaca (' + e.message + ')');
+  } finally {
+    if (m) { m.close(); }
+  }
+});
+if (different.length > 0) {
+  cluster.setOption('consistency', CONSISTENCY);
+  println('[CHANGED] consistency dikembalikan ke ' + CONSISTENCY + ' (tadinya ' + different.join(', ') + ')');
+} else {
+  println('[OK] consistency ' + CONSISTENCY);
 }

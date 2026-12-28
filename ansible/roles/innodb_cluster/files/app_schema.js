@@ -135,6 +135,28 @@ if (count(s, 'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema 
   changed = true;
 }
 
+// Perubahan tabel sesudah versi pertamanya: [tabel information_schema, kolom nama, nama, potongan ALTER TABLE].
+// Lab baru dan lab lama lewat jalan yang sama, jadi bentuk akhirnya sama. Baris lama mendapat NULL.
+var ADDITIONS = [
+  // UNIQUE inilah yang menjamin satu laporan hanya tercatat satu kali: kiriman ulang membawa msg_id yang sama. NULL
+  // boleh berulang, jadi baris lama dan pengirim tanpa nomor tetap diterima.
+  ['columns', 'column_name', 'msg_id',
+    "ADD COLUMN msg_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT 'nomor unik laporan (UUID) dari pengirim' AFTER id"],
+  ['statistics', 'index_name', 'uq_msg_id', 'ADD UNIQUE KEY uq_msg_id (msg_id)'],
+  // created_at = saat tersimpan di DB, reported_at = saat laporan dibuat di drone. Bedanya = lama laporan mengantre.
+  ['columns', 'column_name', 'reported_at',
+    "ADD COLUMN reported_at TIMESTAMP(3) NULL COMMENT 'saat laporan dibuat di drone (jam DB dikurangi umur laporan)'"]
+];
+var missing = ADDITIONS.filter(function (a) {
+  return count(s, 'SELECT COUNT(*) FROM information_schema.' + a[0] + ' WHERE table_schema = ' + sqlStr(APP_DB) +
+    " AND table_name = 'telemetry' AND " + a[1] + ' = ' + sqlStr(a[2])) === 0;
+});
+if (missing.length > 0) {
+  s.runSql('ALTER TABLE ' + ident(APP_DB) + '.telemetry ' + missing.map(function (a) { return a[3]; }).join(', '));
+  println('[CHANGED] tabel ' + APP_DB + '.telemetry ditambah: ' + missing.map(function (a) { return a[2]; }).join(', '));
+  changed = true;
+}
+
 if (count(s, 'SELECT COUNT(*) FROM mysql.user WHERE user = ' + sqlStr(APP_USER) + ' AND host = ' + sqlStr(APP_HOST)) === 0) {
   s.runSql('CREATE USER ' + sqlStr(APP_USER) + '@' + sqlStr(APP_HOST) + ' IDENTIFIED BY ' + sqlStr(APP_PASSWORD));
   println('[CHANGED] user ' + APP_USER + '@' + APP_HOST + ' dibuat');
