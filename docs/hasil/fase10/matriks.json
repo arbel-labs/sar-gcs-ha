@@ -1,0 +1,850 @@
+{
+ "db-primary-r1": {
+  "skenario": "db-primary",
+  "putaran": 1,
+  "mulai": "2026-12-28T14:49:22",
+  "aksi": "systemctl stop mysql di db1 (primary)",
+  "target": "db1",
+  "primary_baru": "db3",
+  "pemegang_vip": null,
+  "terpotong": null,
+  "waktu": {
+   "primary_baru_s": 0.97,
+   "shutdown_s": 58.13,
+   "rejoin_s": 10.95
+  },
+  "baca": {
+   "gagal": {
+    "total": 328,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 79,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 204,
+    "gagal": 3,
+    "gangguan_s": 2.0
+   },
+   "pulih": {
+    "total": 45,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 246,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 3,
+   "sudah_ada": 0,
+   "terlama_s": 2.84
+  },
+  "per_web": {
+   "web1": 142,
+   "web2": 123,
+   "web3": 142
+  },
+  "per_lb": {
+   "lb1": 407
+  },
+  "per_db": {
+   "db1": 18,
+   "db3": 228
+  },
+  "t_pulih": 61.13,
+  "jurnal": [],
+  "csv": [
+   "db-primary-r1-baca.csv",
+   "db-primary-r1-tulis.csv"
+  ]
+ },
+ "db-partisi-r1": {
+  "skenario": "db-partisi",
+  "putaran": 1,
+  "mulai": "2026-12-28T14:50:45",
+  "aksi": "jaringan db3 (primary) ke dua node DB lain diputus",
+  "target": "db3",
+  "primary_baru": "db1",
+  "pemegang_vip": null,
+  "terpotong": {
+   "anggota_online_terlihat": "1 dari 3",
+   "tulis_dicoba": 18,
+   "tulis_diterima": 0,
+   "baris_tersisa": 0
+  },
+  "waktu": {
+   "primary_baru_s": 22.1,
+   "rejoin_s": 9.25
+  },
+  "baca": {
+   "gagal": {
+    "total": 161,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 73,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 144,
+    "gagal": 45,
+    "gangguan_s": 20.0
+   },
+   "pulih": {
+    "total": 42,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 141,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 45,
+   "sudah_ada": 0,
+   "terlama_s": 21.66
+  },
+  "per_web": {
+   "web2": 80,
+   "web3": 91,
+   "web1": 63
+  },
+  "per_lb": {
+   "lb1": 234
+  },
+  "per_db": {
+   "db3": 18,
+   "db1": 123
+  },
+  "t_pulih": 27.15,
+  "jurnal": [],
+  "csv": [
+   "db-partisi-r1-baca.csv",
+   "db-partisi-r1-tulis.csv"
+  ]
+ },
+ "db-quorum-r1": {
+  "skenario": "db-quorum",
+  "putaran": 1,
+  "mulai": "2026-12-28T14:51:34",
+  "aksi": "jaringan antar node DB diputus, MySQL db2 di-kill -9, MySQL db3 dibekukan; lalu db-recover.yml",
+  "target": "db1+db2+db3",
+  "primary_baru": null,
+  "pemegang_vip": null,
+  "terpotong": null,
+  "waktu": {
+   "quorum_hilang_s": 6.13,
+   "cluster_pulih_s": 146.59
+  },
+  "baca": {
+   "gagal": {
+    "total": 102,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 854,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 39,
+    "gagal": 24,
+    "gangguan_s": 124.0
+   },
+   "pulih": {
+    "total": 804,
+    "gagal": 240,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 579,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 264,
+   "sudah_ada": 0,
+   "terlama_s": 125.75
+  },
+  "per_web": {
+   "web2": 320,
+   "web3": 320,
+   "web1": 316
+  },
+  "per_lb": {
+   "lb1": 956
+  },
+  "per_db": {
+   "db1": 579
+  },
+  "t_pulih": 15.5,
+  "jurnal": [],
+  "csv": [
+   "db-quorum-r1-baca.csv",
+   "db-quorum-r1-tulis.csv"
+  ]
+ },
+ "gabungan-r1": {
+  "skenario": "gabungan",
+  "putaran": 1,
+  "mulai": "2026-12-28T14:54:48",
+  "aksi": "systemctl stop keepalived di lb1 + stop mysql di db1 (primary), bersamaan",
+  "target": "lb1+db1",
+  "primary_baru": "db3",
+  "pemegang_vip": null,
+  "terpotong": null,
+  "waktu": {
+   "vip_pindah_s": 1.9,
+   "primary_baru_s": 1.9,
+   "shutdown_s": 58.25,
+   "vip_kembali_s": 3.9,
+   "rejoin_s": 10.63,
+   "lb2_master_s": 0.67,
+   "lb1_master_s": 3.51
+  },
+  "baca": {
+   "gagal": {
+    "total": 325,
+    "gagal": 1,
+    "gangguan_s": 1.0
+   },
+   "pulih": {
+    "total": 78,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 204,
+    "gagal": 3,
+    "gangguan_s": 3.0
+   },
+   "pulih": {
+    "total": 45,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 246,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 3,
+   "sudah_ada": 0,
+   "terlama_s": 2.78
+  },
+  "per_web": {
+   "web1": 136,
+   "web2": 126,
+   "web3": 140
+  },
+  "per_lb": {
+   "lb1": 85,
+   "lb2": 317
+  },
+  "per_db": {
+   "db1": 15,
+   "db3": 231
+  },
+  "t_pulih": 61.26,
+  "jurnal": [
+   "+0.67 lb2: (VI_WEB) Entering MASTER STATE",
+   "+61.33 lb1: NOTICE: setting config option max_auto_priority should result in better keepalived performance",
+   "+61.34 lb1: (VI_WEB) Entering BACKUP STATE (init)",
+   "+61.79 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+62.79 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+63.79 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+64.76 lb1: (VI_WEB) Entering MASTER STATE",
+   "+64.76 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+64.76 lb2: (VI_WEB) Entering BACKUP STATE",
+   "+64.77 lb1: (VI_WEB) Received advert from 192.168.10.12 with lower priority 100, ours 150, forcing new election"
+  ],
+  "csv": [
+   "gabungan-r1-baca.csv",
+   "gabungan-r1-tulis.csv"
+  ]
+ },
+ "db-primary-r2": {
+  "skenario": "db-primary",
+  "putaran": 2,
+  "mulai": "2026-12-28T14:56:11",
+  "aksi": "systemctl stop mysql di db3 (primary)",
+  "target": "db3",
+  "primary_baru": "db1",
+  "pemegang_vip": null,
+  "terpotong": null,
+  "waktu": {
+   "primary_baru_s": 1.25,
+   "shutdown_s": 60.69,
+   "rejoin_s": 8.35
+  },
+  "baca": {
+   "gagal": {
+    "total": 341,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 67,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 214,
+    "gagal": 4,
+    "gangguan_s": 3.0
+   },
+   "pulih": {
+    "total": 36,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 246,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 4,
+   "sudah_ada": 3,
+   "terlama_s": 3.42
+  },
+  "per_web": {
+   "web2": 129,
+   "web3": 141,
+   "web1": 138
+  },
+  "per_lb": {
+   "lb1": 408
+  },
+  "per_db": {
+   "db3": 18,
+   "db1": 228
+  },
+  "t_pulih": 63.69,
+  "jurnal": [],
+  "csv": [
+   "db-primary-r2-baca.csv",
+   "db-primary-r2-tulis.csv"
+  ]
+ },
+ "db-partisi-r2": {
+  "skenario": "db-partisi",
+  "putaran": 2,
+  "mulai": "2026-12-28T14:57:34",
+  "aksi": "jaringan db1 (primary) ke dua node DB lain diputus",
+  "target": "db1",
+  "primary_baru": "db3",
+  "pemegang_vip": null,
+  "terpotong": {
+   "anggota_online_terlihat": "1 dari 3",
+   "tulis_dicoba": 18,
+   "tulis_diterima": 0,
+   "baris_tersisa": 0
+  },
+  "waktu": {
+   "primary_baru_s": 22.35,
+   "rejoin_s": 8.73
+  },
+  "baca": {
+   "gagal": {
+    "total": 162,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 70,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 145,
+    "gagal": 43,
+    "gangguan_s": 23.0
+   },
+   "pulih": {
+    "total": 39,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 141,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 43,
+   "sudah_ada": 0,
+   "terlama_s": 22.25
+  },
+  "per_web": {
+   "web3": 78,
+   "web1": 84,
+   "web2": 70
+  },
+  "per_lb": {
+   "lb1": 232
+  },
+  "per_db": {
+   "db1": 18,
+   "db3": 123
+  },
+  "t_pulih": 27.42,
+  "jurnal": [],
+  "csv": [
+   "db-partisi-r2-baca.csv",
+   "db-partisi-r2-tulis.csv"
+  ]
+ },
+ "db-quorum-r2": {
+  "skenario": "db-quorum",
+  "putaran": 2,
+  "mulai": "2026-12-28T14:58:22",
+  "aksi": "jaringan antar node DB diputus, MySQL db1 di-kill -9, MySQL db2 dibekukan; lalu db-recover.yml",
+  "target": "db1+db2+db3",
+  "primary_baru": null,
+  "pemegang_vip": null,
+  "terpotong": null,
+  "waktu": {
+   "quorum_hilang_s": 5.99,
+   "cluster_pulih_s": 150.87
+  },
+  "baca": {
+   "gagal": {
+    "total": 102,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 876,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 48,
+    "gagal": 33,
+    "gangguan_s": 123.0
+   },
+   "pulih": {
+    "total": 804,
+    "gagal": 228,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 591,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 261,
+   "sudah_ada": 3,
+   "terlama_s": 122.8
+  },
+  "per_web": {
+   "web2": 324,
+   "web3": 327,
+   "web1": 327
+  },
+  "per_lb": {
+   "lb1": 978
+  },
+  "per_db": {
+   "db3": 591
+  },
+  "t_pulih": 15.6,
+  "jurnal": [],
+  "csv": [
+   "db-quorum-r2-baca.csv",
+   "db-quorum-r2-tulis.csv"
+  ]
+ },
+ "gabungan-r2": {
+  "skenario": "gabungan",
+  "putaran": 2,
+  "mulai": "2026-12-28T15:01:40",
+  "aksi": "systemctl stop keepalived di lb1 + stop mysql di db3 (primary), bersamaan",
+  "target": "lb1+db3",
+  "primary_baru": "db1",
+  "pemegang_vip": null,
+  "terpotong": null,
+  "waktu": {
+   "vip_pindah_s": 1.91,
+   "primary_baru_s": 1.91,
+   "shutdown_s": 58.51,
+   "vip_kembali_s": 3.67,
+   "rejoin_s": 10.76,
+   "lb2_master_s": 0.7,
+   "lb1_master_s": 3.5
+  },
+  "baca": {
+   "gagal": {
+    "total": 328,
+    "gagal": 1,
+    "gangguan_s": 1.0
+   },
+   "pulih": {
+    "total": 78,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 206,
+    "gagal": 2,
+    "gangguan_s": 2.0
+   },
+   "pulih": {
+    "total": 48,
+    "gagal": 3,
+    "gangguan_s": 2.0
+   }
+  },
+  "laporan": {
+   "dibuat": 249,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 5,
+   "sudah_ada": 3,
+   "terlama_s": 2.08
+  },
+  "per_web": {
+   "web2": 140,
+   "web3": 126,
+   "web1": 139
+  },
+  "per_lb": {
+   "lb1": 87,
+   "lb2": 318
+  },
+  "per_db": {
+   "db3": 18,
+   "db1": 231
+  },
+  "t_pulih": 61.51,
+  "jurnal": [
+   "+0.70 lb2: (VI_WEB) Entering MASTER STATE",
+   "+61.59 lb1: NOTICE: setting config option max_auto_priority should result in better keepalived performance",
+   "+61.60 lb1: (VI_WEB) Entering BACKUP STATE (init)",
+   "+61.81 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+62.81 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+63.81 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+64.82 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+65.01 lb1: (VI_WEB) Entering MASTER STATE",
+   "+65.01 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+65.01 lb2: (VI_WEB) Entering BACKUP STATE",
+   "+65.01 lb1: (VI_WEB) Received advert from 192.168.10.12 with lower priority 100, ours 150, forcing new election"
+  ],
+  "csv": [
+   "gabungan-r2-baca.csv",
+   "gabungan-r2-tulis.csv"
+  ]
+ },
+ "db-primary-r3": {
+  "skenario": "db-primary",
+  "putaran": 3,
+  "mulai": "2026-12-28T15:03:04",
+  "aksi": "systemctl stop mysql di db1 (primary)",
+  "target": "db1",
+  "primary_baru": "db3",
+  "pemegang_vip": null,
+  "terpotong": null,
+  "waktu": {
+   "primary_baru_s": 0.91,
+   "shutdown_s": 58.13,
+   "rejoin_s": 10.77
+  },
+  "baca": {
+   "gagal": {
+    "total": 329,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 78,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 204,
+    "gagal": 3,
+    "gangguan_s": 2.0
+   },
+   "pulih": {
+    "total": 45,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 246,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 3,
+   "sudah_ada": 0,
+   "terlama_s": 1.69
+  },
+  "per_web": {
+   "web2": 129,
+   "web3": 136,
+   "web1": 142
+  },
+  "per_lb": {
+   "lb1": 407
+  },
+  "per_db": {
+   "db1": 18,
+   "db3": 228
+  },
+  "t_pulih": 61.13,
+  "jurnal": [],
+  "csv": [
+   "db-primary-r3-baca.csv",
+   "db-primary-r3-tulis.csv"
+  ]
+ },
+ "db-partisi-r3": {
+  "skenario": "db-partisi",
+  "putaran": 3,
+  "mulai": "2026-12-28T15:04:27",
+  "aksi": "jaringan db3 (primary) ke dua node DB lain diputus",
+  "target": "db3",
+  "primary_baru": "db1",
+  "pemegang_vip": null,
+  "terpotong": {
+   "anggota_online_terlihat": "1 dari 3",
+   "tulis_dicoba": 18,
+   "tulis_diterima": 0,
+   "baris_tersisa": 0
+  },
+  "waktu": {
+   "primary_baru_s": 22.04,
+   "rejoin_s": 8.6
+  },
+  "baca": {
+   "gagal": {
+    "total": 160,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 69,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 148,
+    "gagal": 46,
+    "gangguan_s": 23.0
+   },
+   "pulih": {
+    "total": 39,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 141,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 46,
+   "sudah_ada": 0,
+   "terlama_s": 22.22
+  },
+  "per_web": {
+   "web3": 96,
+   "web1": 74,
+   "web2": 59
+  },
+  "per_lb": {
+   "lb1": 229
+  },
+  "per_db": {
+   "db3": 18,
+   "db1": 123
+  },
+  "t_pulih": 27.11,
+  "jurnal": [],
+  "csv": [
+   "db-partisi-r3-baca.csv",
+   "db-partisi-r3-tulis.csv"
+  ]
+ },
+ "db-quorum-r3": {
+  "skenario": "db-quorum",
+  "putaran": 3,
+  "mulai": "2026-12-28T15:05:15",
+  "aksi": "jaringan antar node DB diputus, MySQL db2 di-kill -9, MySQL db3 dibekukan; lalu db-recover.yml",
+  "target": "db1+db2+db3",
+  "primary_baru": null,
+  "pemegang_vip": null,
+  "terpotong": null,
+  "waktu": {
+   "quorum_hilang_s": 6.11,
+   "cluster_pulih_s": 156.18
+  },
+  "baca": {
+   "gagal": {
+    "total": 102,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 901,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 48,
+    "gagal": 33,
+    "gangguan_s": 127.0
+   },
+   "pulih": {
+    "total": 820,
+    "gagal": 229,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 606,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 262,
+   "sudah_ada": 3,
+   "terlama_s": 126.46
+  },
+  "per_web": {
+   "web3": 333,
+   "web1": 331,
+   "web2": 339
+  },
+  "per_lb": {
+   "lb1": 1003
+  },
+  "per_db": {
+   "db1": 606
+  },
+  "t_pulih": 15.67,
+  "jurnal": [],
+  "csv": [
+   "db-quorum-r3-baca.csv",
+   "db-quorum-r3-tulis.csv"
+  ]
+ },
+ "gabungan-r3": {
+  "skenario": "gabungan",
+  "putaran": 3,
+  "mulai": "2026-12-28T15:08:38",
+  "aksi": "systemctl stop keepalived di lb1 + stop mysql di db1 (primary), bersamaan",
+  "target": "lb1+db1",
+  "primary_baru": "db3",
+  "pemegang_vip": null,
+  "terpotong": null,
+  "waktu": {
+   "vip_pindah_s": 1.92,
+   "primary_baru_s": 1.92,
+   "shutdown_s": 58.61,
+   "vip_kembali_s": 3.66,
+   "rejoin_s": 11.52,
+   "lb2_master_s": 0.69,
+   "lb1_master_s": 3.49
+  },
+  "baca": {
+   "gagal": {
+    "total": 327,
+    "gagal": 1,
+    "gangguan_s": 1.0
+   },
+   "pulih": {
+    "total": 82,
+    "gagal": 1,
+    "gangguan_s": 0.21
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 205,
+    "gagal": 1,
+    "gangguan_s": 3.0
+   },
+   "pulih": {
+    "total": 45,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 249,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 1,
+   "sudah_ada": 0,
+   "terlama_s": 2.62
+  },
+  "per_web": {
+   "web2": 142,
+   "web3": 125,
+   "web1": 140
+  },
+  "per_lb": {
+   "lb1": 89,
+   "lb2": 318
+  },
+  "per_db": {
+   "db1": 15,
+   "db3": 234
+  },
+  "t_pulih": 61.61,
+  "jurnal": [
+   "+0.69 lb2: (VI_WEB) Entering MASTER STATE",
+   "+61.69 lb1: NOTICE: setting config option max_auto_priority should result in better keepalived performance",
+   "+61.69 lb1: (VI_WEB) Entering BACKUP STATE (init)",
+   "+61.80 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+62.81 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+63.81 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+64.81 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+65.10 lb1: (VI_WEB) Entering MASTER STATE",
+   "+65.11 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+65.11 lb2: (VI_WEB) Entering BACKUP STATE",
+   "+65.11 lb1: (VI_WEB) Received advert from 192.168.10.12 with lower priority 100, ours 150, forcing new election"
+  ],
+  "csv": [
+   "gabungan-r3-baca.csv",
+   "gabungan-r3-tulis.csv"
+  ]
+ }
+}

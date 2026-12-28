@@ -1,0 +1,410 @@
+{
+ "db-primary-r1": {
+  "skenario": "db-primary",
+  "putaran": 1,
+  "mulai": "2026-12-28T14:41:40",
+  "aksi": "systemctl stop mysql di db1 (primary)",
+  "target": "db1",
+  "primary_baru": "db3",
+  "pemegang_vip": null,
+  "terpotong": null,
+  "waktu": {
+   "primary_baru_s": 0.94,
+   "shutdown_s": 61.07,
+   "rejoin_s": 8.68
+  },
+  "baca": {
+   "gagal": {
+    "total": 343,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 68,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 213,
+    "gagal": 3,
+    "gangguan_s": 2.0
+   },
+   "pulih": {
+    "total": 39,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 249,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 3,
+   "sudah_ada": 0,
+   "terlama_s": 3.46
+  },
+  "per_web": {
+   "web1": 142,
+   "web2": 132,
+   "web3": 137
+  },
+  "per_lb": {
+   "lb1": 411
+  },
+  "per_db": {
+   "db1": 15,
+   "db3": 234
+  },
+  "t_pulih": 64.07,
+  "jurnal": [],
+  "csv": [
+   "db-primary-r1-baca.csv",
+   "db-primary-r1-tulis.csv"
+  ]
+ },
+ "db-partisi-r1": {
+  "skenario": "db-partisi",
+  "putaran": 1,
+  "mulai": "2026-12-28T14:43:04",
+  "aksi": "jaringan db3 (primary) ke dua node DB lain diputus",
+  "target": "db3",
+  "primary_baru": "db1",
+  "pemegang_vip": null,
+  "terpotong": {
+   "anggota_online_terlihat": "1 dari 3",
+   "tulis_dicoba": 18,
+   "tulis_diterima": 0,
+   "baris_tersisa": 0
+  },
+  "waktu": {
+   "primary_baru_s": 22.14,
+   "rejoin_s": 8.43
+  },
+  "baca": {
+   "gagal": {
+    "total": 161,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 67,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 60,
+    "gagal": 42,
+    "gangguan_s": 31.0
+   },
+   "pulih": {
+    "total": 126,
+    "gagal": 6,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 138,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 48,
+   "sudah_ada": 0,
+   "terlama_s": 32.71
+  },
+  "per_web": {
+   "web2": 80,
+   "web3": 75,
+   "web1": 73
+  },
+  "per_lb": {
+   "lb1": 228
+  },
+  "per_db": {
+   "db3": 18,
+   "db1": 120
+  },
+  "t_pulih": 27.25,
+  "jurnal": [],
+  "csv": [
+   "db-partisi-r1-baca.csv",
+   "db-partisi-r1-tulis.csv"
+  ]
+ },
+ "db-primary-r2": {
+  "skenario": "db-primary",
+  "putaran": 2,
+  "mulai": "2026-12-28T14:43:51",
+  "aksi": "systemctl stop mysql di db1 (primary)",
+  "target": "db1",
+  "primary_baru": "db3",
+  "pemegang_vip": null,
+  "terpotong": null,
+  "waktu": {
+   "primary_baru_s": 0.6,
+   "shutdown_s": 58.62,
+   "rejoin_s": 10.8
+  },
+  "baca": {
+   "gagal": {
+    "total": 331,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 78,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 204,
+    "gagal": 3,
+    "gangguan_s": 2.0
+   },
+   "pulih": {
+    "total": 48,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 249,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 3,
+   "sudah_ada": 1,
+   "terlama_s": 3.47
+  },
+  "per_web": {
+   "web2": 145,
+   "web1": 137,
+   "web3": 127
+  },
+  "per_lb": {
+   "lb1": 409
+  },
+  "per_db": {
+   "db1": 16,
+   "db3": 233
+  },
+  "t_pulih": 61.63,
+  "jurnal": [],
+  "csv": [
+   "db-primary-r2-baca.csv",
+   "db-primary-r2-tulis.csv"
+  ]
+ },
+ "db-partisi-r2": {
+  "skenario": "db-partisi",
+  "putaran": 2,
+  "mulai": "2026-12-28T14:45:15",
+  "aksi": "jaringan db3 (primary) ke dua node DB lain diputus",
+  "target": "db3",
+  "primary_baru": "db1",
+  "pemegang_vip": null,
+  "terpotong": {
+   "anggota_online_terlihat": "1 dari 3",
+   "tulis_dicoba": 18,
+   "tulis_diterima": 0,
+   "baris_tersisa": 0
+  },
+  "waktu": {
+   "primary_baru_s": 21.89,
+   "rejoin_s": 8.41
+  },
+  "baca": {
+   "gagal": {
+    "total": 158,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 68,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 58,
+    "gagal": 40,
+    "gangguan_s": 32.0
+   },
+   "pulih": {
+    "total": 123,
+    "gagal": 3,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 138,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 43,
+   "sudah_ada": 1,
+   "terlama_s": 31.67
+  },
+  "per_web": {
+   "web1": 75,
+   "web2": 77,
+   "web3": 74
+  },
+  "per_lb": {
+   "lb1": 226
+  },
+  "per_db": {
+   "db3": 18,
+   "db1": 120
+  },
+  "t_pulih": 26.94,
+  "jurnal": [],
+  "csv": [
+   "db-partisi-r2-baca.csv",
+   "db-partisi-r2-tulis.csv"
+  ]
+ },
+ "db-primary-r3": {
+  "skenario": "db-primary",
+  "putaran": 3,
+  "mulai": "2026-12-28T14:46:02",
+  "aksi": "systemctl stop mysql di db1 (primary)",
+  "target": "db1",
+  "primary_baru": "db3",
+  "pemegang_vip": null,
+  "terpotong": null,
+  "waktu": {
+   "primary_baru_s": 1.31,
+   "shutdown_s": 57.66,
+   "rejoin_s": 12.07
+  },
+  "baca": {
+   "gagal": {
+    "total": 326,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 85,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 207,
+    "gagal": 6,
+    "gangguan_s": 4.0
+   },
+   "pulih": {
+    "total": 48,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 249,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 6,
+   "sudah_ada": 0,
+   "terlama_s": 3.59
+  },
+  "per_web": {
+   "web1": 132,
+   "web2": 139,
+   "web3": 140
+  },
+  "per_lb": {
+   "lb1": 411
+  },
+  "per_db": {
+   "db1": 15,
+   "db3": 234
+  },
+  "t_pulih": 60.67,
+  "jurnal": [],
+  "csv": [
+   "db-primary-r3-baca.csv",
+   "db-primary-r3-tulis.csv"
+  ]
+ },
+ "db-partisi-r3": {
+  "skenario": "db-partisi",
+  "putaran": 3,
+  "mulai": "2026-12-28T14:47:26",
+  "aksi": "jaringan db3 (primary) ke dua node DB lain diputus",
+  "target": "db3",
+  "primary_baru": "db1",
+  "pemegang_vip": null,
+  "terpotong": {
+   "anggota_online_terlihat": "1 dari 3",
+   "tulis_dicoba": 18,
+   "tulis_diterima": 0,
+   "baris_tersisa": 0
+  },
+  "waktu": {
+   "primary_baru_s": 21.69,
+   "rejoin_s": 8.59
+  },
+  "baca": {
+   "gagal": {
+    "total": 158,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 70,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 57,
+    "gagal": 39,
+    "gangguan_s": 32.0
+   },
+   "pulih": {
+    "total": 127,
+    "gagal": 7,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 138,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 46,
+   "sudah_ada": 0,
+   "terlama_s": 32.95
+  },
+  "per_web": {
+   "web3": 77,
+   "web1": 73,
+   "web2": 78
+  },
+  "per_lb": {
+   "lb1": 228
+  },
+  "per_db": {
+   "db3": 18,
+   "db1": 120
+  },
+  "t_pulih": 26.76,
+  "jurnal": [],
+  "csv": [
+   "db-partisi-r3-baca.csv",
+   "db-partisi-r3-tulis.csv"
+  ]
+ }
+}
