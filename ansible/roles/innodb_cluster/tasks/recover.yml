@@ -1,5 +1,8 @@
 ---
 # Dipanggil oleh playbooks/db-recover.yml: hidupkan lagi cluster, rejoin node, tampilkan status.
+- name: Bongkar grup yang kehilangan quorum, kalau aman
+  ansible.builtin.import_tasks: quorum.yml
+
 - name: Pastikan cluster aktif dan node kembali bergabung
   ansible.builtin.import_tasks: cluster.yml
 

@@ -25,3 +25,10 @@ innodb_cluster_env:
 # berhenti, bukan menggantung selamanya. Langkah pemulihannya: README, bagian "Kalau ada masalah".
 innodb_cluster_timeout: 900
 innodb_cluster_status_timeout: 60
+
+# Keadaan grup menurut satu node (tasks/quorum.yml): "mayoritas" = grupnya masih punya lebih dari separuh anggota,
+# "beku" = merasa ONLINE tetapi tidak punya mayoritas, "di luar grup" = tidak ikut grup.
+innodb_cluster_quorum_sql: >-
+  SELECT CASE WHEN COALESCE(SUM(MEMBER_ID = @@server_uuid AND MEMBER_STATE = 'ONLINE'), 0) = 0 THEN 'di luar grup'
+  WHEN SUM(MEMBER_STATE = 'ONLINE') * 2 > COUNT(*) THEN 'mayoritas' ELSE 'beku' END
+  FROM performance_schema.replication_group_members

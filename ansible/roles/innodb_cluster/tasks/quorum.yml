@@ -1,0 +1,97 @@
+---
+# Quorum hilang: lebih dari separuh anggota grup tidak terlihat lagi (mis. dua VM DB dijeda bersamaan). Anggota yang
+# tersisa tetap merasa ONLINE, tetapi menahan semua tulis, dan tidak ada yang boleh mengeluarkan anggota yang hilang.
+# Kalau MySQL di node lain sudah menyala ulang, grup seperti ini tidak akan sembuh sendiri.
+#
+# Jalan keluarnya: hentikan Group Replication di semua node, sehingga keadaannya sama dengan "semua node DB mati", yang
+# sudah bisa dipulihkan ensure_cluster.js (reboot dari node dengan data paling lengkap). Tulis yang masih tertahan
+# dibatalkan; belum satu pun dijawab "tersimpan", jadi drone akan mengirimnya lagi.
+#
+# Syaratnya ketat: SEMUA node DB di inventory terjangkau dari ctrl DAN tidak satu pun punya mayoritas. Node yang tidak
+# terjangkau bisa saja masih hidup dan melayani tulis; membentuk grup baru di sini akan membuat datanya bercabang dua.
+# Kalau syaratnya tidak terpenuhi, tidak ada yang disentuh dan ensure_cluster.js berhenti dengan [FATAL].
+- name: Keadaan Group Replication di tiap node DB
+  ansible.builtin.command:
+    argv: [timeout, "5", mysql, -uroot, -NB, -e, "{{ innodb_cluster_quorum_sql }}"]
+  delegate_to: "{{ item }}"
+  become: true
+  loop: "{{ groups['dbservers'] }}"
+  register: ic_quorum
+  until: ic_quorum.rc | default(0) != 124  # 124 = tidak dijawab dalam 5 s; dicek dua kali karena bisa saja hanya lambat
+  retries: 1
+  delay: 3
+  changed_when: false
+  failed_when: false
+  ignore_unreachable: true
+
+- name: Simpulkan keadaan grup
+  ansible.builtin.set_fact:
+    ic_beku: "{{ ic_quorum.results | selectattr('stdout', 'defined') | selectattr('stdout', 'equalto', 'beku')
+      | map(attribute='item') | list }}"
+    ic_macet: "{{ ic_quorum.results | selectattr('rc', 'defined') | selectattr('rc', 'equalto', 124)
+      | map(attribute='item') | list }}"
+    ic_mayoritas: "{{ ic_quorum.results | selectattr('stdout', 'defined') | selectattr('stdout', 'equalto', 'mayoritas')
+      | map(attribute='item') | list }}"
+    ic_hilang: "{{ ic_quorum.results | selectattr('unreachable', 'defined') | selectattr('unreachable')
+      | map(attribute='item') | list }}"
+
+- name: Bongkar grup yang membeku
+  when:
+    - (ic_beku + ic_macet) | length > 0
+    - ic_mayoritas | length == 0
+    - ic_hilang | length == 0
+  block:
+    # Butuh ±80 s: MySQL menunggu tulis yang tertahan sebelum membatalkannya. Karena itu dijalankan di latar belakang,
+    # bersamaan dengan restart di bawah. Jangan dipotong: node yang di-restart akan mencoba masuk grup dulu selama 60 s.
+    - name: Mulai menghentikan Group Replication di node yang membeku
+      ansible.builtin.command:
+        argv: [mysql, -uroot, -e, STOP GROUP_REPLICATION]
+      async: 150
+      poll: 0
+      delegate_to: "{{ item }}"
+      become: true
+      loop: "{{ ic_beku }}"
+      register: ic_stop
+      changed_when: true
+
+    # systemd memberi waktu 90 s untuk berhenti baik-baik, lalu mematikannya paksa (drop-in di role mysql_server).
+    - name: Nyalakan ulang MySQL yang macet
+      ansible.builtin.systemd_service:
+        name: mysql
+        state: restarted
+      delegate_to: "{{ item }}"
+      become: true
+      loop: "{{ ic_macet }}"
+
+    - name: Tunggu Group Replication berhenti
+      ansible.builtin.async_status:
+        jid: "{{ item.ansible_job_id }}"
+      delegate_to: "{{ item.item }}"
+      become: true
+      loop: "{{ ic_stop.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      register: ic_stop_hasil
+      until: ic_stop_hasil.finished
+      retries: 35
+      delay: 5
+      failed_when: false
+
+    - name: Nyalakan ulang MySQL yang Group Replication-nya tidak mau berhenti
+      ansible.builtin.systemd_service:
+        name: mysql
+        state: restarted
+      delegate_to: "{{ item.item.item }}"
+      become: true
+      loop: "{{ ic_stop_hasil.results }}"
+      loop_control:
+        label: "{{ item.item.item }}"
+      when: item.rc | default(1) != 0
+
+    - name: Hasil pembongkaran
+      ansible.builtin.debug:
+        msg:
+          - >-
+            [CHANGED] quorum hilang (beku: {{ ic_beku | join(', ') | default('-', true) }}; macet:
+            {{ ic_macet | join(', ') | default('-', true) }}). Semua node DB terjangkau dan tidak ada yang punya
+            mayoritas, jadi grupnya dibongkar lalu dibentuk ulang

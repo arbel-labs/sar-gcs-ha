@@ -97,14 +97,19 @@ for (var i = 0; i < probes.length; i++) {
 
 // Cluster dianggap aktif hanya kalau ada member ONLINE yang grupnya masih punya mayoritas.
 // ONLINE tanpa mayoritas = quorum hilang: grupnya masih ada tapi membeku. Membuat/reboot cluster dalam keadaan
-// itu bisa membelah data jadi dua, jadi skrip berhenti dan menuliskan langkah pemulihannya.
+// itu bisa membelah data jadi dua, jadi skrip berhenti. db-recover.yml membongkar grup yang membeku lebih dulu
+// (tasks/quorum.yml), tetapi hanya kalau semua node terjangkau; kalau sampai di sini masih beku, syarat itu tidak
+// terpenuhi.
 var online = firstMatching(probes, function (x) { return x.quorum; });
 var noQuorum = probes.filter(function (x) { return x.reachable && x.state === 'ONLINE' && !x.quorum; });
 if (!online && noQuorum.length > 0) {
+  var away = probes.filter(function (x) { return !x.reachable; }).map(function (x) { return x.host; });
   die('quorum hilang: ' + noQuorum.map(function (x) {
     return x.host + ' ONLINE tapi hanya ' + x.viewOnline + ' dari ' + x.viewTotal + ' anggota grupnya ONLINE';
-  }).join('; ') + '. Semua tulis diblokir. Langkah: STOP GROUP_REPLICATION di node itu, restart mysql di node ' +
-      'yang macet, lalu jalankan playbooks/db-recover.yml lagi (README, bagian "Kalau ada masalah")');
+  }).join('; ') + '. Semua tulis diblokir. ' + (away.length > 0
+    ? 'Tidak dipulihkan otomatis karena ' + away.join(', ') + ' tidak terjangkau dan mungkin masih melayani tulis. ' +
+      'Nyalakan atau sambungkan node itu, lalu jalankan playbooks/db-recover.yml lagi'
+    : 'Jalankan playbooks/db-recover.yml') + ' (README, bagian "Kalau ada masalah")');
 }
 
 if (online) {
