@@ -500,6 +500,77 @@ Bukti dan angka: `docs/hasil/fase9-failover-lb.md`; tabel lengkap `docs/hasil/fa
   Crash sungguhan ditiru dengan membekukan induknya, mematikan anaknya, baru mematikan induknya. Analogi: menguji
   alarm kebakaran dengan memberi tahu petugasnya dulu bukan ujian yang jujur.
 
+## Tulis tanpa kehilangan data + partisi DB (Fase 10)
+
+Bukti dan angka: `docs/hasil/fase10-tulis-tanpa-hilang.md`; tabel lengkap `docs/hasil/fase10-matriks.md`.
+
+- **Masalahnya bukan di database.** Sampai Fase 9, setiap primary mati membuat 2–4 laporan drone gagal. Database sudah
+  benar: laporan yang gagal tidak tersimpan setengah, dan pengirim diberi tahu "gagal". Yang kurang, tidak ada yang
+  mengirimnya lagi. Sekarang laporan disimpan dulu di antrean drone dan baru dihapus setelah server menjawab
+  "tersimpan" (*store-and-forward*). Analogi: kurir yang menemukan kantor tutup membawa pulang paketnya dan datang lagi,
+  bukan membuangnya.
+- **Kirim ulang saja bisa membuat data ganda.** Kadang laporannya sudah tersimpan, tetapi balasannya hilang di jalan
+  karena servernya mati. Drone mengira gagal, lalu mengirim lagi. Karena itu tiap laporan diberi nomor unik oleh drone
+  (`msg_id`, UUID), dan kolomnya `UNIQUE` di database. Kiriman kedua dengan nomor yang sama tidak disimpan lagi, hanya
+  dijawab "sudah ada" (HTTP 200, bukan 201). Istilahnya: dikirim *minimal* satu kali, tercatat *tepat* satu kali.
+  Analogi: surat tercatat dengan nomor resi. Kalau tanda terimanya tidak datang, pengirim mengirim lagi dengan nomor
+  resi yang sama, dan petugas cukup melihat bukunya: "nomor ini sudah masuk".
+- **Kenapa nomornya dari drone, bukan dari server?** Nomor dari server (`id`) baru ada setelah laporan tersimpan, jadi
+  dua kiriman untuk laporan yang sama akan mendapat dua nomor berbeda. Hanya pengirim yang tahu bahwa dua kiriman itu
+  sebenarnya satu laporan.
+- **Kenapa masih ada "tulis gagal" di tabel?** Itu *percobaan kirim* yang gagal, bukan laporan yang hilang. Yang
+  dihitung sejak Fase 10 adalah isi database: nomor semua laporan yang dibuat drone dicocokkan dengan tabel di ketiga
+  node. Hasilnya 4.842 laporan, 0 hilang, 0 ganda.
+- **Server ikut mencoba ulang, tapi hanya 1,5 detik.** Primary baru biasanya siap dalam ±1 s, jadi `telemetry.php`
+  mencoba lagi tiap 0,3 s selama 1,5 s sebelum menyerah. Tidak lebih lama, karena drone hanya menunggu 2 s, dan request
+  yang menunggu terlalu lama menghabiskan tempat di web server. Kalau tetap gagal, laporannya aman di antrean drone.
+- **Jam drone tidak dipercaya.** Drone hanya mengirim *umur* laporan ("dibuat 12 detik lalu"), lalu database menghitung
+  waktunya sendiri (`reported_at`). Jam drone bisa salah, sedangkan selisih waktu di drone sendiri tetap benar.
+  `created_at` = saat tersimpan, `reported_at` = saat dibuat; selisihnya adalah lama laporan mengantre.
+- **Partisi: primary hidup, tetapi terputus dari dua node lain.** Ini lebih berbahaya daripada mati, karena web masih
+  bisa menghubunginya. Kalau ia tetap menerima tulis sementara dua node lain memilih primary baru, datanya bercabang
+  dua. Aturan quorum mencegahnya: tulis harus disetujui lebih dari separuh anggota, dan node yang sendirian tidak punya
+  itu. Selama terputus, node itu terus dicoba ditulisi langsung: 54 kali dicoba, 0 diterima. Setelah tersambung lagi,
+  data di ketiga node identik. Analogi: satu dari tiga pengurus terkurung di lift. Ia masih bisa ditelepon, tetapi
+  keputusannya tidak sah karena butuh dua tanda tangan. Dua pengurus di luar tetap bisa memutuskan.
+- **`consistency = BEFORE_ON_PRIMARY_FAILOVER`.** Primary baru menyelesaikan dulu sisa transaksi dari primary lama, baru
+  menjawab query. Tanpa itu, kiriman ulang bisa dibandingkan dengan data yang belum lengkap. Ini sudah bawaan MySQL 8.4,
+  tetapi sekarang dijaga role supaya tidak berubah diam-diam. Analogi: kasir pengganti mencatat dulu nota yang ditinggal
+  kasir lama sebelum melayani antrean.
+- **Kenapa butuh ±22 s, padahal primary yang mati biasa hanya ±1 s?** Node yang dimatikan normal sempat berpamitan.
+  Node yang terputus hanya diam, dan yang lain tidak tahu bedanya dengan jaringan yang tersendat. MySQL menunggu 5 s
+  sebelum curiga, memberi waktu 5 s lagi (`member_expel_timeout`), lalu mengeluarkannya di pemeriksaan berikutnya.
+  Waktu ini sengaja tidak dipendekkan: di laptop ini jaringan VM kadang tersendat beberapa detik, dan node yang
+  sebenarnya sehat tidak boleh ikut dikeluarkan. Laporan selama 22 s itu menunggu di antrean drone.
+- **Cacat yang ditemukan uji partisi: Router terus mengirim ke node yang terputus.** Primary baru sudah ada di detik
+  22, tetapi sebagian web tetap menulis ke primary lama sampai jaringannya tersambung lagi. Sebabnya: tiap ±5 s MySQL
+  Router menulis tanda hadir ke primary, bersamaan dengan memperbarui petanya. Di node yang terputus, tulisan itu tidak
+  pernah selesai, dan bawaannya Router rela menunggu 30 s sambil memakai peta lama. Sekarang batasnya 2 s
+  (`read_timeout`), jadi Router segera bertanya ke node lain. Laporan yang paling lama tertahan turun dari 32–33 s
+  menjadi 22 s. Analogi: resepsionis menelepon cabang lama yang tidak diangkat-angkat, dan selama menunggu tetap
+  mengarahkan tamu ke sana. Sekarang setelah dua detik ia menutup telepon dan menanyai cabang lain.
+- **Quorum hilang: kapan boleh dipulihkan otomatis?** Kalau semua node saling terputus, tidak ada yang punya mayoritas
+  dan semua tulis berhenti. `db-recover.yml` sekarang membongkar grup yang membeku itu lalu menyalakannya lagi dari node
+  yang datanya paling lengkap, *hanya* kalau semua node DB bisa dihubungi dan tidak satu pun masih punya mayoritas.
+  Kalau ada satu node yang tidak terjangkau, ia berhenti dengan `[FATAL]`: bisa jadi node itu masih melayani tulis, dan
+  menyalakan grup kedua akan membelah data. Analogi: rapat yang bubar boleh dimulai ulang kalau semua peserta sudah
+  ditanya. Kalau ada yang tidak bisa dihubungi, mungkin ia sedang memimpin rapat di ruangan lain.
+- **Dua VM DB yang dijeda bersamaan ternyata sembuh sendiri.** Dugaan awal, quorum yang hilang harus selalu dipulihkan
+  dengan tangan. Ternyata selama dua dari tiga node dijeda, tidak ada yang bisa mengeluarkan siapa pun (butuh mayoritas),
+  jadi keanggotaannya tetap utuh dan grup berjalan lagi begitu kedua VM dilanjutkan. Yang tidak bisa sembuh sendiri:
+  ada MySQL yang ikut crash atau macet selama terputus. Karena itu skenario `db-quorum` di matriks memakai kejadian
+  itu.
+- **Playbook tidak lagi menggantung saat VM dijeda.** VM yang dijeda tidak menutup sambungan SSH-nya, hanya diam, jadi
+  Ansible menunggu tanpa batas. Sekarang SSH bertanya "masih di sana?" tiap 5 detik, dan setelah tiga kali tidak dijawab
+  node itu dianggap tidak terjangkau (`ServerAliveInterval` di `ansible.cfg`). Analogi: telepon yang tiba-tiba hening.
+  Setelah beberapa kali "halo?" tanpa jawaban, teleponnya ditutup.
+- **Pesan error untuk drone dibuat umum, detailnya di log.** Dulu pesan asli MySQL (nama host, nama user) ikut terkirim
+  ke pengirim. Sekarang pengirim hanya tahu "database sedang tidak bisa dipakai", dan operator membaca detailnya di log
+  Apache. Koordinat yang mustahil (lintang di luar ±90) ditolak dengan 422, supaya drone tahu mengirim ulang tidak akan
+  menolong. Analogi: kasir bilang "sistem sedang gangguan", bukan membacakan isi layar mesinnya ke pelanggan.
+- **Batas yang masih ada.** Antrean drone disimpan di memori, paling banyak 600 laporan (10 menit). Kalau program drone
+  mati sebelum antreannya terkirim, isinya hilang. Drone sungguhan sebaiknya menyimpannya di kartu memori.
+
 ## Ide pengembangan (kalau ada waktu)
 
 Ide yang sudah dijadwalkan ada di `docs/ROADMAP.md` (Fase 9–14). Sisanya:
@@ -509,12 +580,13 @@ Ide yang sudah dijadwalkan ada di `docs/ROADMAP.md` (Fase 9–14). Sisanya:
 
 Ide lama (sudah masuk ROADMAP):
 
-- `consistency: BEFORE_ON_PRIMARY_FAILOVER` di InnoDB Cluster supaya primary baru tidak melayani data basi.
+- `consistency: BEFORE_ON_PRIMARY_FAILOVER` di InnoDB Cluster supaya primary baru tidak melayani data basi. Selesai di
+  Fase 10 (ternyata sudah bawaan MySQL 8.4; sekarang dijaga oleh role).
 - Firewall (ufw) dengan aturan eksplisit: VRRP (protokol 112) antar LB, 3306/33061 antar DB, 80 dari VIP.
 - Monitoring (Prometheus + Grafana) untuk grafik saat failover.
 - Mempercepat failover saat HAProxy *macet* (sekarang ±8 s, Fase 9): `interval 1` di `chk_haproxy`. HAProxy yang mati
   sudah ditangani di Fase 9.
 - Keepalived menyalakan ulang dirinya setelah crash total: drop-in systemd `Restart=on-failure` (paket Ubuntu tidak
   mengaturnya).
-- Mengurangi tulis gagal saat pindah primary: aplikasi mengirim ulang otomatis (retry) sekali bila menerima error
-  `read-only` / `gone away`, atau menurunkan TTL metadata Router.
+- Mengurangi tulis gagal saat pindah primary: aplikasi mengirim ulang otomatis bila menerima error `read-only` /
+  `gone away`. Selesai di Fase 10.

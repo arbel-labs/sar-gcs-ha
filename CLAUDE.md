@@ -13,14 +13,15 @@ ditambah lewat inventory + 1 perintah.
 
 ## Status kode
 
-Fase 1–9 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
+Fase 1–10 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
 dari nol dengan satu `site.yml` tanpa error (±14 menit), dan web4/db4 bisa ditambah/dikeluarkan dengan satu
 perintah. Fase 6 (edge mesh, opsional) memakai VM `edge` terpisah (`autostart: false`). Fase 7: matriks 10 skenario
 sudah diukur (`docs/hasil/fase7-matriks.md`); laporan Word dan video demo selesai (disimpan lokal, tidak di-push).
 Fase 8 (fondasi): `start.sh`/`stop.sh`, jam chrony, halt tanpa paksa mati, versi terkunci, `lint.sh` + CI
 (`docs/hasil/fase8-fondasi.md`). Fase 9 (failover LB): HAProxy mati → VIP pindah ±1,15 s, plus uji crash, macet, mati
-listrik, split brain (`docs/hasil/fase9-failover-lb.md`). Fase 10–16 = pengembangan lanjutan di `docs/ROADMAP.md`
-(tulis tanpa hilang, backup, keamanan, dashboard, monitoring). Tiap fase yang selesai juga ditulis ke laporan
+listrik, split brain (`docs/hasil/fase9-failover-lb.md`). Fase 10 (tulis tanpa hilang): `msg_id` unik + kirim ulang,
+partisi DB, quorum hilang dipulihkan otomatis (`docs/hasil/fase10-tulis-tanpa-hilang.md`). Fase 11–16 = pengembangan
+lanjutan di `docs/ROADMAP.md` (backup, keamanan, dashboard, monitoring). Tiap fase yang selesai juga ditulis ke laporan
 pengembangan `docs/laporan/Laporan_Pengembangan_HA_GCS.docx` (lokal, tidak di-push; generator di
 `E:\dev-cache\laporan`).
 Tugas utama: jalankan per fase sesuai `docs/ROADMAP.md`, temukan error, perbaiki di role, verifikasi.
@@ -117,8 +118,9 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   (di laptop ini `python` = alias Microsoft Store; pakai `py -X utf8 ...`. `probe.py --duration N` berhenti sendiri,
   cocok untuk dijalankan di background)
 - Benchmark (di ctrl): `./scripts/ctrl.sh bash /vagrant/tests/bench.sh <label>`
-- Matriks skenario (di ctrl, ±20 menit, tutup tab dashboard dulu): `./scripts/ctrl.sh python3 /vagrant/tests/matriks.py`
-  (`--only web,db-primary`, `--rounds N`). Hasil masuk `docs/hasil/uji-matriks.md` + `docs/hasil/uji/` (tidak ikut git);
+- Matriks skenario (di ctrl, ±35 menit, tutup tab dashboard dulu): `./scripts/ctrl.sh python3 /vagrant/tests/matriks.py`
+  (`--only web,db-primary`, `--rounds N`). Kode keluar 1 = ada laporan drone yang hilang/ganda. Hasil masuk
+  `docs/hasil/uji-matriks.md` + `docs/hasil/uji/` (tidak ikut git);
   hasil resmi satu fase pakai `--folder faseN`. Tabel ditulis ulang dari JSON dengan `--laporan --folder faseN`
 - VM lb1 mati listrik (dari Git Bash di laptop, ±4 menit): `./tests/lb_mati_listrik.sh 3 --folder uji`
 - Log di VM: `vagrant ssh lb1 -c "sudo journalctl -u keepalived -n 50 --no-pager"`
@@ -181,10 +183,23 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   `chronyc burst 4/4` setelah semua node terjangkau (±30 s), dan `[SIAP]` menunggu `chronyc waitsync` di semua node
   kecuali ctrl. ctrl tidak ikut karena saat internet putus ia memakai jam lokal (`local stratum 10`), yang oleh
   waitsync selalu dianggap belum sinkron.
-- Quorum hilang (anggota ONLINE tapi kurang dari separuh view-nya, mis. setelah VM dijeda/jaringan putus): semua
-  tulis diblokir dan mysqld bisa macet (`SELECT 1` pun menggantung). Skrip AdminAPI berhenti dengan `[FATAL]
-  quorum hilang`. Langkah: `STOP GROUP_REPLICATION` di node yang masih ONLINE, restart mysql di node yang macet
-  (kalau restart menggantung: `systemctl kill -s KILL mysql` lalu `start`), lalu `db-recover.yml` (README).
+- Quorum hilang (anggota ONLINE tapi kurang dari separuh view-nya, mis. jaringan antar DB putus): semua tulis diblokir
+  dan mysqld bisa macet (`SELECT 1` pun menggantung). `db-recover.yml` memulihkannya sendiri
+  (`innodb_cluster/tasks/quorum.yml`, ±2,5 menit) HANYA kalau semua node DB terjangkau dan tidak ada yang punya
+  mayoritas; selain itu `[FATAL] quorum hilang`. Syarat itu jangan dilonggarkan: node yang tidak terjangkau bisa jadi
+  masih melayani tulis. Dua VM DB yang dijeda lalu dilanjutkan biasanya sembuh sendiri (tidak ada yang sempat
+  dikeluarkan). Mematikan paksa mysqld: `pkill -KILL -x mysqld` (`systemctl kill -s KILL mysql` berakhir dengan error
+  "Failed to send signal SIGKILL to auxiliary processes").
+- Tulis telemetry: `msg_id` (UUID dari pengirim, kolom UNIQUE) membuat kirim ulang aman. 201 = baru, 200 = sudah ada
+  (duplikat), 4xx = isi salah (jangan dikirim ulang), 503 = coba lagi nanti. Server hanya mencoba ulang kalau ada
+  `msg_id`, paling lama 1,5 s (drone menunggu 2 s; kalau salah satu diubah, selaraskan). "Tulis gagal" di matriks sejak
+  Fase 10 = percobaan kirim yang gagal, bukan laporan hilang; jangan dibandingkan mentah dengan Fase 7/9.
+- Antrean `drone_sim.py` (600 laporan/drone) dan simulasi dashboard (300) ada di memori: hilang kalau program/tab
+  ditutup.
+- Router: `connect_timeout=1`, `read_timeout=2` di `mysqlrouter.conf` (role `mysql_router`, bawaan bootstrap 5/30).
+  Jangan dinaikkan: Router ikut menulis tanda hadir ke primary; kalau primary itu terputus dari grup, tulisannya tidak
+  selesai dan Router tetap mengirim tulis ke sana selama `read_timeout`.
+- `ansible.cfg` memakai `ServerAliveInterval`: tanpa itu playbook menggantung kalau VM dijeda di tengah sambungan SSH.
 - Semua panggilan `mysqlsh` dibungkus `timeout` (`innodb_cluster_timeout` 900 s, status 60 s): `rc=124` berarti
   waktu habis, bukan error AdminAPI. mysqld punya `TimeoutStopSec=90` (bawaan paket `TimeoutSec=0` = tanpa batas).
 - Kartu jaringan e1000 VirtualBox bisa macet setelah VM di-resume atau disk laptop tersendat ("Detected Tx Unit

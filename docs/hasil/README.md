@@ -16,6 +16,9 @@ Penamaan: `fase<N>-<skenario>.<ext>`, misalnya:
 - `fase9-failover-lb.md` — failover LB sebelum/sesudah dan kegagalan kasar (analisis); tabel lengkapnya
   `fase9-matriks.md` (otomatis dari `tests/matriks.py --folder fase9`); data mentah `fase9/` (config baru) dan
   `fase9/sebelum/` (config lama)
+- `fase10-tulis-tanpa-hilang.md` — laporan tidak hilang/ganda, partisi DB, quorum hilang (analisis); tabel lengkapnya
+  `fase10-matriks.md` (otomatis dari `tests/matriks.py --folder fase10`); data mentah `fase10/` (batas waktu Router
+  baru) dan `fase10/sebelum/` (batas waktu bawaan). Kolom CSV tulis sejak Fase 10: `msg_id`, `umur_s`, status `antre`
 - `uji-matriks.md` dan `uji/` — keluaran bawaan `tests/matriks.py` untuk uji coba, tidak ikut git
 - `screenshot/` — tangkapan layar dashboard, stats HAProxy, terminal
 

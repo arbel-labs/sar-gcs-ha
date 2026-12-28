@@ -1,6 +1,6 @@
 # Roadmap — HA GCS Backend (Jarkom Lanjut)
 
-v5 · 28 Des 2026 · Fase 1–9 selesai dan lulus (bukti di `docs/hasil/`). Fase 10–16 = pengembangan lanjutan:
+v6 · 28 Des 2026 · Fase 1–10 selesai dan lulus (bukti di `docs/hasil/`). Fase 11–16 = pengembangan lanjutan:
 memperbaiki kelemahan yang terukur di matriks Fase 7, lalu backup, keamanan, dashboard, dan monitoring.
 
 Aturan main: satu fase dianggap selesai kalau semua **Cek lulus** terpenuhi, buktinya disimpan di
@@ -290,24 +290,38 @@ listrik ±3 s. Split brain: client tersangkut 4 dari 8 → 0 dari 8. Skenario Fa
 
 ## Fase 10 — Tulis tanpa kehilangan data + partisi DB
 
-Tujuan: tidak ada laporan drone yang hilang atau tersimpan ganda saat primary pindah.
+Tujuan: tidak ada laporan drone yang hilang atau tersimpan ganda saat primary pindah. Selesai 2026-12-28, bukti:
+`docs/hasil/fase10-tulis-tanpa-hilang.md`.
 
-- [ ] Kolom `msg_id` (UUID dari pengirim) + UNIQUE: kirim ulang dengan `msg_id` yang sama tidak membuat data dobel.
+- [x] Kolom `msg_id` (UUID dari pengirim) + UNIQUE: kirim ulang dengan `msg_id` yang sama tidak membuat data dobel.
   Pengirim lama tanpa `msg_id` tetap diterima.
-- [ ] `telemetry.php` mencoba ulang sekali untuk error khas failover (`gone away`, `--read-only`, `before_commit`);
-  timeout PHP diselaraskan dengan batas waktu drone.
-- [ ] `drone_sim.py` dan simulasi di dashboard: antrean kirim ulang (*store-and-forward*).
-- [ ] `consistency = BEFORE_ON_PRIMARY_FAILOVER`; validasi rentang lat/lon/baterai; pesan error umum ke klien,
-  detailnya ke log server.
-- [ ] Skenario partisi: primary diisolasi dari dua node lain → minoritas tidak bisa commit, mayoritas memilih
-  primary baru; setelah pulih data identik.
-- [ ] `db-recover.yml` memulihkan quorum yang hilang tanpa langkah manual (sekarang berhenti dengan `[FATAL]` +
-  langkah di README), diuji dengan dua VM DB dijeda bersamaan → `start.sh` kembali `[SIAP]`.
+- [x] `telemetry.php` mencoba ulang untuk error khas failover (tiap 0,3 s, paling lama 1,5 s), selaras dengan batas
+  waktu drone (2 s).
+- [x] `drone_sim.py` dan simulasi di dashboard: antrean kirim ulang (*store-and-forward*).
+- [x] `consistency = BEFORE_ON_PRIMARY_FAILOVER` (sudah bawaan MySQL 8.4, sekarang dijaga role); validasi rentang
+  lat/lon/baterai; pesan error umum ke klien, detailnya ke log server.
+- [x] Skenario partisi: primary diisolasi dari dua node lain → minoritas tidak bisa commit, mayoritas memilih
+  primary baru; setelah pulih data identik. Ditambah dari hasil uji: batas waktu Router 2 s, karena sebagian web terus
+  mengirim ke node yang terputus.
+- [x] `db-recover.yml` memulihkan quorum yang hilang tanpa langkah manual, kalau semua node DB terjangkau. Dua VM DB
+  dijeda bersamaan ternyata sembuh sendiri; yang butuh pemulihan adalah kalau ada MySQL yang ikut crash atau macet
+  (skenario `db-quorum`).
+
+```bash
+./scripts/ctrl.sh ansible-playbook playbooks/site.yml --tags cluster,router,app
+./scripts/ctrl.sh python3 /vagrant/tests/matriks.py --only db-primary,gabungan,db-partisi,db-quorum
+```
 
 **Cek lulus:**
 - `matriks.py --only db-primary,gabungan` 3×: semua `msg_id` yang dikirim drone ada tepat 1× di DB (0 hilang, 0 dobel)
 - Partisi: node terisolasi tidak menerima tulis, mayoritas lanjut, setelah pulih `gtid_executed` sama
 - Data lama utuh setelah perubahan tabel; run kedua `changed=0`
+
+Hasil: 4.842 laporan dibuat di 18 percobaan, 0 hilang, 0 ganda; isi tabel dan GTID ketiga node sama di semua percobaan.
+Primary terputus: 54 tulis langsung dicoba di node itu, 0 diterima; primary baru di detik 22; laporan paling lama
+tertahan 32–33 s → 22 s setelah batas waktu Router diubah. Quorum hilang pulih lewat `db-recover.yml` dalam 147–156 s.
+Dua VM DB dijeda: playbook menolak, lalu `start.sh` `[SIAP]`. 26.505 baris lama sama persis. `site.yml` run kedua
+`changed=0`, `lint.sh` lulus di ctrl.
 
 ## Fase 11 — Backup, restore, umur data
 

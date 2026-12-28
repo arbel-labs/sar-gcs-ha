@@ -17,22 +17,26 @@ dibangun ulang dari nol dengan `vagrant up` + satu playbook Ansible. Gabungan ma
 | Aplikasi | Dashboard GCS + API telemetry drone (`app/`) |
 | Uji | distribusi LB, probe downtime, simulator 3 drone, benchmark `ab` (`tests/`) |
 
-**Status:** Fase 1–9 sudah dijalankan di VM dan lulus; semua bukti ada di [`docs/hasil/`](docs/hasil/). Lab bisa
+**Status:** Fase 1–10 sudah dijalankan di VM dan lulus; semua bukti ada di [`docs/hasil/`](docs/hasil/). Lab bisa
 dibangun ulang dari nol dengan satu `site.yml` (±14 menit), dan web4/db4 ditambah/dikeluarkan dengan satu perintah.
 Fase 8 menambah `start.sh`/`stop.sh` (lab menyala dari keadaan apa pun dengan satu perintah dan mati tanpa dipaksa),
 jam seragam lewat chrony (selisih ≤ 2 ms), dan pemeriksaan otomatis (`lint.sh` + CI). Fase 9 mempercepat failover
 load balancer (HAProxy mati: 5–6 s → 1 s) dan menguji kegagalan kasar: proses crash, HAProxy macet, VM mati listrik,
-split brain. Pengembangan lanjutan (Fase 10–16: tulis tanpa kehilangan data, backup, keamanan, dashboard offline,
-monitoring) dikerjakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md).
+split brain. Fase 10 memastikan tidak ada laporan drone yang hilang atau tercatat ganda saat primary database mati,
+terputus, atau kehilangan quorum. Pengembangan lanjutan (Fase 11–16: backup, keamanan, dashboard offline, monitoring)
+dikerjakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Hasil utama
 
 Setiap skenario gangguan diulang 3× (split brain 8×), sambil request baca (tiap 0,2 s) dan 3 drone (tulis tiap 1 s)
-berjalan lewat VIP. Rincian: [`docs/hasil/fase9-failover-lb.md`](docs/hasil/fase9-failover-lb.md) dan
-[`docs/hasil/fase9-matriks.md`](docs/hasil/fase9-matriks.md); scale-out dari
+berjalan lewat VIP. Rincian: load balancer [`docs/hasil/fase9-failover-lb.md`](docs/hasil/fase9-failover-lb.md),
+database [`docs/hasil/fase10-tulis-tanpa-hilang.md`](docs/hasil/fase10-tulis-tanpa-hilang.md), scale-out
 [`docs/hasil/fase7-matriks.md`](docs/hasil/fase7-matriks.md).
 
-| Skenario | Waktu kejadian | Baca gagal | Tulis gagal |
+Setiap laporan drone membawa nomor unik dan dikirim ulang sampai tersimpan. Di semua percobaan database (Fase 10),
+**4.842 laporan dibuat, 0 hilang, 0 ganda**.
+
+| Skenario | Waktu kejadian | Baca gagal | Percobaan tulis gagal |
 |---|---|---|---|
 | web2 mati | DOWN di HAProxy 4,0 s | 0 / 207 | 0 / 132 |
 | Keepalived lb1 mati | VIP pindah ke lb2 1,2 s | 3 / 154 | 0 / 108 |
@@ -40,8 +44,10 @@ berjalan lewat VIP. Rincian: [`docs/hasil/fase9-failover-lb.md`](docs/hasil/fase
 | HAProxy lb1 macet (proses ada, tidak menjawab) | lb2 mengambil VIP 7,4 s | 23 / 198 | 12 / 129 |
 | VM lb1 mati listrik | lb2 mengambil VIP 2,9 s | 10 / 165 | 4 / 108 |
 | Split brain (LB tidak saling mendengar) | pulih 0,5 s setelah tersambung lagi | 0 / 538 | 2 / 345 |
-| Primary DB mati | primary baru 0,64 s | 0 / 1011 | 7 / 594 |
-| lb1 + primary DB mati bersamaan | VIP dan primary pindah 1,9 s, layanan tetap jalan | 3 / 994 | 7 / 588 |
+| Primary DB mati | primary baru 1,0 s | 0 / 998 | 10 / 622 |
+| Primary DB terputus dari dua node DB lain | primary baru 22 s; node yang terputus menolak semua tulis | 0 / 483 | 134 / 437 |
+| Quorum DB hilang (jaringan putus, satu MySQL crash, satu macet) | pulih 151 s setelah jaringan tersambung (`db-recover.yml`) | 0 / 2937 | 787 / 2563 |
+| lb1 + primary DB mati bersamaan | VIP dan primary pindah 1,9 s, layanan tetap jalan | 3 / 980 | 6 / 615 |
 | Tambah web4, lalu db4 (Fase 7) | 1 baris inventory + `site.yml` per node | 0 / 2697 | 2 / 1572 (timeout disk laptop) |
 
 ## Prasyarat (laptop Windows)
@@ -56,7 +62,7 @@ berjalan lewat VIP. Rincian: [`docs/hasil/fase9-failover-lb.md`](docs/hasil/fase
 
 ## Versi yang teruji
 
-Kombinasi yang dipakai saat Fase 1–9 diuji (Desember 2026). Box dikunci di `Vagrantfile` (`BOX_VERSION`);
+Kombinasi yang dipakai saat Fase 1–10 diuji (Desember 2026). Box dikunci di `Vagrantfile` (`BOX_VERSION`);
 paket di VM diambil dari repo Ubuntu 24.04 dan repo resmi MySQL saat provisioning.
 
 | Komponen | Versi | Di mana |
@@ -120,9 +126,9 @@ Menjalankan per fase (disarankan supaya tiap bagian dipahami): lihat perintah `-
 ```bash
 ./tests/lb_distribution.sh                               # pembagian 30 request ke web1/2/3
 python tests/probe.py --csv docs/hasil/fase3-x.csv       # detik gangguan saat failover LB (Ctrl+C untuk ringkasan)
-python tests/drone_sim.py --csv docs/hasil/fase4-x.csv   # 3 drone kirim telemetry, lihat primary DB berganti
+python tests/drone_sim.py --csv docs/hasil/fase4-x.csv   # 3 drone kirim telemetry, yang gagal dikirim ulang (Ctrl+C untuk ringkasan)
 ./scripts/ctrl.sh bash /vagrant/tests/bench.sh normal    # ApacheBench, jalan di ctrl
-./scripts/ctrl.sh python3 /vagrant/tests/matriks.py     # semua skenario gangguan 3x (±20 menit) → docs/hasil/uji-matriks.md
+./scripts/ctrl.sh python3 /vagrant/tests/matriks.py     # semua skenario gangguan 3x (±35 menit) → docs/hasil/uji-matriks.md
 ./tests/lb_mati_listrik.sh                               # VM lb1 mati mendadak 3x (±4 menit), dari Git Bash di laptop
 ```
 
@@ -201,8 +207,10 @@ SSH key ctrl ada di `.lab/` yang **tidak ikut git**. Melihat isi vault:
 | File skrip error `$'\r'` | file tersimpan CRLF; ubah ke LF di VS Code (pojok kanan bawah) |
 | VM berstatus *paused* sendiri, `start.sh` menolak karena ruang disk | drive folder VM penuh (disk VM terus membesar). Kosongkan ruang, lalu `"$VBOX_MSI_INSTALL_PATH/VBoxManage.exe" controlvm jarkom-<vm> resume` |
 | Node hidup tapi tidak terjangkau lewat jaringan lab; konsol VM penuh `e1000 ... Detected Tx Unit Hang` | kartu eth1 macet: `vagrant ssh <vm> -c "sudo ip link set eth1 down; sleep 1; sudo ip link set eth1 up"` (`start.sh` melakukannya otomatis saat menyalakan lab) |
-| `db-recover.yml` berhenti dengan `[FATAL] quorum hilang` | mayoritas anggota sempat hilang (mis. 2 VM DB dijeda) sehingga grup membeku. `STOP GROUP_REPLICATION;` di node yang masih ONLINE; restart mysql di node yang macet (kalau `systemctl restart mysql` menggantung: `sudo systemctl kill -s KILL mysql; sudo systemctl start mysql`); lalu jalankan `db-recover.yml` lagi |
-| Task AdminAPI gagal `rc=124` | skrip mysqlsh melewati batas waktu (`innodb_cluster_timeout`), biasanya karena server DB macet; lihat baris di atas |
+| `db-recover.yml` berhenti dengan `[FATAL] quorum hilang` | mayoritas anggota DB tidak terlihat, jadi semua tulis dibekukan. Playbook ini memulihkannya sendiri (±2,5 menit), tetapi hanya kalau semua node DB terjangkau; pesannya menyebut node mana yang belum. Nyalakan atau sambungkan node itu, lalu ulangi. Kalau node itu memang tidak akan kembali, pilih sendiri node yang dipercaya: `STOP GROUP_REPLICATION;` di node yang masih ONLINE, lalu `db-recover.yml -e db_recover_primary=<node>` (jalur ini belum diuji dengan node yang benar-benar hilang) |
+| Task AdminAPI gagal `rc=124` | skrip mysqlsh melewati batas waktu (`innodb_cluster_timeout`), biasanya karena satu server DB macet padahal dua lainnya sehat: `vagrant ssh <db> -c "sudo systemctl restart mysql"` (dimatikan paksa setelah 90 s), lalu `db-recover.yml` |
+| API telemetry menjawab 422 | isi laporan salah (koordinat, baterai, `msg_id`, dll.); pesannya menyebut kolomnya. Mengirim ulang tidak akan membantu |
+| API telemetry menjawab 503 `database sedang tidak bisa dipakai` | pesan asli MySQL sengaja hanya ada di log web server: `./scripts/ctrl.sh ansible webservers -b -a "grep -a 'gcs ' /var/log/apache2/error.log"` |
 | `db-recover.yml` berhenti dengan `[FATAL] ... GTID antar node DB tidak cocok` | data antar node tidak bisa lagi disamakan otomatis, mis. binlog satu node rusak setelah disk laptop penuh (kejadian nyata: `docs/hasil/fase8-fondasi.md`). Pilih node yang datanya dipercaya: disknya tidak pernah error (tidak ada `VERR_DISK_FULL` di `VBox.log` VM itu) dan isi tabel `gcs`-nya lengkap (`CHECKSUM TABLE`). Lalu `db-recover.yml -e db_recover_primary=db3 -e db_recover_reclone=db1,db2`: cluster dinyalakan dari db3, transaksi yang tidak ada di db3 dibuang, db1 dan db2 diisi ulang lewat clone |
 | `vagrant halt` / `stop.sh` memaksa mati VM ("Forcing shutdown") | `vagrant ssh <vm> -c "findmnt /vagrant"` harus satu baris. Dua baris = /vagrant ter-mount dua lapis karena masih tercatat di `/etc/fstab` (VM yang dibuat dengan Vagrantfile lama). `vagrant up` dengan Vagrantfile sekarang menghapus baris itu, jadi boot berikutnya bersih; untuk sekarang, `sudo umount /vagrant` sekali sebelum halt (melepas lapisan atas). Penjelasan: `docs/hasil/fase8-fondasi.md` |
 | `vagrant up` gagal: `The forwarded port to 22xx is already in use` | port SSH tiap VM tetap: 2200 + oktet terakhir IP (ctrl 2240, lb1 2211, web1 2221, db1 2231). Port itu sedang dipakai program lain: cari dengan `netstat -ano \| findstr :2211`, tutup programnya, ulangi. Jangan kembalikan port otomatis: VM *saved* gagal di-resume kalau portnya diambil VM lain |
