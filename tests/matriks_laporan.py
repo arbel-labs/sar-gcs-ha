@@ -14,14 +14,17 @@ JUDUL = {  # urutan di sini = urutan baris tabel
     'lb-listrik': 'VM lb1 mati mendadak (listrik putus)',
     'split-brain': 'Split brain (advert VRRP antar LB diblokir)',
     'db-primary': 'Primary DB mati',
+    'db-partisi': 'Primary DB terputus dari dua node DB lain',
+    'db-quorum': 'Quorum DB hilang (jaringan putus, satu MySQL crash, satu macet)',
     'gabungan': 'Keepalived lb1 + primary DB mati bersamaan',
 }
 # (label di tabel, kunci di trial['waktu']). Yang pertama terisi dipakai sebagai waktu utama di tabel perbandingan.
 RUSAK = (('client pindah ke lb2', 'vip_pindah_s'), ('web2 DOWN di HAProxy', 'web_down_s'),
          ('primary baru', 'primary_baru_s'), ('dua LB memegang VIP', 'dua_master_s'),
-         ('lb1 melepas VIP', 'lb1_lepas_s'), ('lb2 MASTER', 'lb2_master_s'), ('mysqld berhenti', 'shutdown_s'))
+         ('lb1 melepas VIP', 'lb1_lepas_s'), ('lb2 MASTER', 'lb2_master_s'), ('mysqld berhenti', 'shutdown_s'),
+         ('quorum hilang', 'quorum_hilang_s'))
 PULIH = (('client kembali ke lb1', 'vip_kembali_s'), ('web2 UP', 'web_up_s'), ('DB ONLINE lagi', 'rejoin_s'),
-         ('lb1 MASTER lagi', 'lb1_master_s'))
+         ('lb1 MASTER lagi', 'lb1_master_s'), ('semua DB ONLINE lagi lewat db-recover.yml', 'cluster_pulih_s'))
 
 
 def fmt(v, d=2):
@@ -78,16 +81,51 @@ def tabel_fase(by, fase, daftar):
                    gagal(rs, 'tulis', fase)] for n, rs in by.items() if any(t['baca'][fase]['total'] for t in rs)])
 
 
+def dicocokkan(by):
+    """Skenario yang laporannya dicocokkan dengan isi database (sejak Fase 10)."""
+    return {n: rs for n, rs in by.items() if all(t.get('laporan') for t in rs)}
+
+
+def jumlah(trials, kunci):
+    return sum(t['laporan'][kunci] for t in trials)
+
+
+def tertunda(trials):
+    return agg([t['laporan']['terlama_s'] for t in trials])
+
+
+def tabel_laporan(by):
+    return tabel(['Skenario', 'Diulang', 'Laporan dibuat', 'Hilang', 'Ganda', 'Dikirim ulang',
+                  'Ternyata sudah tersimpan', 'Paling lama tertunda (s)', 'Isi + GTID semua node DB'],
+                 [[JUDUL[n], f'{len(rs)}×', jumlah(rs, 'dibuat'), f"**{jumlah(rs, 'hilang')}**",
+                   f"**{jumlah(rs, 'ganda')}**", jumlah(rs, 'kirim_ulang'), jumlah(rs, 'sudah_ada'), tertunda(rs),
+                   f"sama di {sum(t['laporan']['node_sama'] for t in rs)} dari {len(rs)} putaran"]
+                  for n, rs in dicocokkan(by).items()])
+
+
+def tabel_terpotong(trials):
+    return tabel(['Putaran', 'Node', 'Anggota ONLINE yang dilihatnya', 'Tulis langsung dicoba', 'Diterima',
+                  'Baris tersisa setelah pulih'],
+                 [[t['putaran'], t['target'], t['terpotong']['anggota_online_terlihat'], t['terpotong']['tulis_dicoba'],
+                   f"**{t['terpotong']['tulis_diterima']}**", t['terpotong']['baris_tersisa']] for t in trials])
+
+
 def tabel_banding(lama, baru):
     """Skenario yang ada di dua kumpulan data, tiap sel "lama → baru"."""
     def sel(fungsi, n, *arg):
         return f'{fungsi(lama[n], *arg)} → {fungsi(baru[n], *arg)}'
-    return tabel(['Skenario', 'Diulang', 'Waktu kejadian (s)', 'Baca gagal saat rusak', 'Gangguan saat rusak (s)',
-                  'Waktu pulih (s)', 'Baca gagal saat pulih', 'Gangguan saat pulih (s)', 'Tulis gagal (rusak + pulih)'],
-                 [[JUDUL[n], sel(lambda rs: f'{len(rs)}×', n), sel(waktu_utama, n, RUSAK),
-                   sel(gagal, n, 'baca', 'gagal'), sel(gangguan, n, 'gagal'), sel(waktu_utama, n, PULIH),
-                   sel(gagal, n, 'baca', 'pulih'), sel(gangguan, n, 'pulih'), sel(gagal, n, 'tulis', 'gagal', 'pulih')]
-                  for n in baru if n in lama])
+    sama = [n for n in baru if n in lama]
+    kepala = ['Skenario', 'Diulang', 'Waktu kejadian (s)', 'Baca gagal saat rusak', 'Gangguan saat rusak (s)',
+              'Waktu pulih (s)', 'Baca gagal saat pulih', 'Gangguan saat pulih (s)', 'Tulis gagal (rusak + pulih)']
+    baris = [[JUDUL[n], sel(lambda rs: f'{len(rs)}×', n), sel(waktu_utama, n, RUSAK),
+              sel(gagal, n, 'baca', 'gagal'), sel(gangguan, n, 'gagal'), sel(waktu_utama, n, PULIH),
+              sel(gagal, n, 'baca', 'pulih'), sel(gangguan, n, 'pulih'), sel(gagal, n, 'tulis', 'gagal', 'pulih')]
+             for n in sama]
+    if len(dicocokkan(lama)) == len(lama) and sama:
+        kepala.append('Laporan paling lama tertunda (s)')
+        for n, b in zip(sama, baris):
+            b.append(sel(tertunda, n))
+    return tabel(kepala, baris)
 
 
 def tabel_percobaan(data):
@@ -138,6 +176,22 @@ Waktu dihitung sejak komponen diperbaiki. Proses yang dinyalakan lagi otomatis t
 seluruhnya ada di tabel "Saat rusak".
 
 {tabel_fase(by, 'pulih', PULIH)}"""
+    if dicocokkan(by):
+        md += f"""
+## Laporan drone: hilang dan ganda
+
+"Tulis gagal" di tabel lain = percobaan kirim yang gagal. Laporannya sendiri tetap disimpan drone lalu dikirim ulang
+dengan nomor (`msg_id`) yang sama. Di tabel ini, nomor semua laporan yang dibuat drone dicocokkan dengan isi tabel di
+setiap node DB. "Ternyata sudah tersimpan" = laporannya sudah masuk, tetapi balasannya tidak sampai ke drone; tanpa
+nomor unik, kiriman ulangnya akan menjadi data ganda.
+
+{tabel_laporan(by)}"""
+    terpotong = [t for t in by.get('db-partisi', []) if t.get('terpotong')]
+    if terpotong:
+        md += f"""
+Selama primary terpotong dari dua node lain, node itu terus dicoba ditulisi langsung (bukan lewat VIP):
+
+{tabel_terpotong(terpotong)}"""
     sebelum = per_skenario(muat(hasil / folder / 'sebelum' / 'matriks.json'))
     if set(sebelum) & set(by):
         md += f"""
@@ -152,7 +206,13 @@ Diukur di lab dan hari yang sama, sebelum dan sesudah config diubah. Data mentah
 ## Fase 7 → sekarang
 
 Skenario yang juga ada di matriks Fase 7 (`fase7-matriks.md`).
-
+"""
+        if dicocokkan(by):
+            md += """
+Kolom tulis tidak sepenuhnya sebanding: sejak Fase 10 ketiga drone mengirim bersamaan dan laporan yang gagal dikirim
+ulang, sedangkan di Fase 7 laporan yang gagal tidak pernah dikirim lagi.
+"""
+        md += f"""
 {tabel_banding(fase7, by)}"""
     md += f"""
 ## Semua percobaan

@@ -2,7 +2,7 @@
 """Matriks skenario uji: rusak satu komponen, ukur akibatnya bagi client, pulihkan, ulangi, lalu tulis tabelnya.
 
 Dijalankan di ctrl (butuh inventory, SSH key Ansible, dan akses ke VIP):
-    ./scripts/ctrl.sh python3 /vagrant/tests/matriks.py                   # semua skenario, 3 putaran (±20 menit)
+    ./scripts/ctrl.sh python3 /vagrant/tests/matriks.py                   # semua skenario, 3 putaran (±35 menit)
     ./scripts/ctrl.sh python3 /vagrant/tests/matriks.py --rounds 1 --only web,lb-haproxy
     ./scripts/ctrl.sh python3 /vagrant/tests/matriks.py --folder fase9    # simpan sebagai hasil Fase 9
     ./scripts/ctrl.sh python3 /vagrant/tests/matriks.py --laporan         # tulis ulang tabel dari JSON saja
@@ -13,12 +13,15 @@ Skenario lb-listrik (VM lb1 mati mendadak) butuh laptop, karena hanya laptop yan
 
 Selama tiap percobaan, dua pengukur jalan di ctrl:
     tests/probe.py      baca lewat VIP tiap 0,2 s  → request gagal, detik gangguan baca
-    tests/drone_sim.py  3 drone menulis tiap 1 s   → tulis gagal, detik gangguan tulis
+    tests/drone_sim.py  3 drone menulis tiap 1 s   → percobaan tulis gagal, detik gangguan tulis
+Setelah tiap percobaan, nomor (msg_id) semua laporan yang dibuat drone dicocokkan dengan isi tabel di ketiga node DB:
+yang tidak ada = hilang, baris lebih = ganda. Kalau ada yang hilang atau ganda, skrip berakhir dengan kode 1.
 Waktu kejadian yang dilihat client (VIP pindah, web DOWN, primary baru) dibaca dari /api/status.php lewat VIP. Waktu
 persis perpindahan VRRP dibaca dari journal Keepalived di kedua LB; jam LB mengikuti ctrl (chrony, selisih 1–2 ms).
 
-Pengaman: sebelum tiap percobaan semua komponen harus sehat; hanya satu node per lapisan yang dirusak; semua gangguan
-selalu dibatalkan di akhir (juga kalau skrip error / dihentikan).
+Pengaman: sebelum tiap percobaan semua komponen harus sehat; hanya satu node per lapisan yang dirusak (kecuali db-quorum,
+yang memang menguji ketiga node DB sekaligus); semua gangguan selalu dibatalkan di akhir (juga kalau skrip error /
+dihentikan).
 
 Keluaran di docs/hasil/: <folder>/<skenario>-r<putaran>-{baca,tulis}.csv, <folder>/matriks.json, <folder>-matriks.md.
 Folder bawaan `uji` tidak ikut git, jadi uji coba tidak menimpa hasil resmi. Tabelnya dibuat matriks_laporan.py.
@@ -26,6 +29,7 @@ Folder bawaan `uji` tidak ikut git, jadi uji coba tidak menimpa hasil resmi. Tab
 import argparse
 import csv
 import json
+import os
 import random
 import re
 import shlex
@@ -35,6 +39,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -79,10 +84,11 @@ def read_inventory():
             groups[cur].append(name)
         if 'ansible_host' in kv:
             hosts.setdefault(name, {}).update(kv)
-    vip = yaml.safe_load(GROUP_VARS.read_text(encoding='utf-8'))['vip_address']
+    umum = yaml.safe_load(GROUP_VARS.read_text(encoding='utf-8'))
     lbs = sorted(groups['loadbalancers'], key=lambda h: -int(hosts[h].get('keepalived_priority', 0)))
     ip = {h: hosts[h]['ansible_host'] for h in hosts}
-    return {'vip': vip, 'ip': ip, 'lbs': lbs, 'webs': groups['webservers'], 'dbs': groups['dbservers']}
+    return {'vip': umum['vip_address'], 'app_db': umum['app_db_name'], 'ip': ip, 'lbs': lbs,
+            'webs': groups['webservers'], 'dbs': groups['dbservers']}
 
 
 # ---------------------------------------------------------------- aksi lewat SSH
@@ -94,12 +100,12 @@ def ssh_args(ip, *opsi):
             *opsi, f'vagrant@{ip}']
 
 
-def di_node(ip, skrip, wait=True):
+def di_node(ip, skrip, wait=True, stdout=subprocess.DEVNULL):
     """Jalankan potongan shell sebagai root di node. wait=False: kembalikan prosesnya, jangan ditunggu."""
     cmd = ssh_args(ip) + ['sudo', '-n', 'sh', '-c', shlex.quote(skrip)]
     if wait:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=240, check=False)
-    return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return subprocess.Popen(cmd, stdout=stdout, stderr=subprocess.DEVNULL, text=True)
 
 
 def aksi(ip, skrip):
@@ -111,6 +117,14 @@ def aksi(ip, skrip):
 
 def systemctl(ip, verb, unit, wait=True):
     return di_node(ip, f'systemctl {verb} {unit}', wait)
+
+
+def sql(inv, node, perintah):
+    """Baris hasil SQL di satu node DB, sebagai root lewat socket lokal (jadi password di vault tidak dibutuhkan)."""
+    r = di_node(inv['ip'][node], f"timeout 10 mysql -uroot -NB {inv['app_db']} -e {shlex.quote(perintah)}")
+    if r.returncode:
+        raise RuntimeError(f'SQL di {node} gagal (rc {r.returncode}): {r.stderr.strip()[:300]}')
+    return r.stdout.splitlines()
 
 
 def warm_ssh(inv):
@@ -143,12 +157,27 @@ def putus(peer):
             'chain keluar { type filter hook egress device $d priority 0; ip protocol 112 drop; }; }" | nft -f -')
 
 
+# Partisi jaringan DB: semua lalu lintas antara satu node DB dan node DB lain dibuang, dua arah. Web, ctrl, dan SSH
+# tetap bisa menghubungi node itu, seperti kabel antar-rak yang putus.
+TABEL_DB = 'inet matriks_db'
+SAMBUNG_DB = f'nft delete table {TABEL_DB}'
+
+
+def putus_db(inv, node):
+    """Perintah untuk memutus satu node DB dari semua node DB lain."""
+    alamat = ', '.join(inv['ip'][h] for h in inv['dbs'] if h != node)
+    return (f"echo 'table {TABEL_DB} {{ "
+            f'chain masuk {{ type filter hook input priority 0; ip saddr {{ {alamat} }} drop; }}; '
+            f"chain keluar {{ type filter hook output priority 0; ip daddr {{ {alamat} }} drop; }}; }}' | nft -f -")
+
+
 def restore_all(inv):
     """Batalkan semua gangguan dan nyalakan semua layanan (tidak mengubah apa pun kalau memang sudah normal)."""
     procs = [di_node(inv['ip'][h], f'{SAMBUNG}; {CAIRKAN}; systemctl start haproxy keepalived', wait=False)
              for h in inv['lbs']]
     procs += [systemctl(inv['ip'][h], 'start', 'apache2', wait=False) for h in inv['webs']]
-    procs += [systemctl(inv['ip'][h], 'start', 'mysql', wait=False) for h in inv['dbs']]
+    procs += [di_node(inv['ip'][h], f'{SAMBUNG_DB}; pkill -CONT -x mysqld; systemctl start mysql', wait=False)
+              for h in inv['dbs']]
     for p in procs:
         p.wait(timeout=240)
 
@@ -290,7 +319,7 @@ class Pengukur:
                 p.send_signal(signal.SIGINT)
         for p in self.procs:
             try:
-                p.wait(timeout=15)
+                p.wait(timeout=15)  # drone_sim.py mengirim sisa antreannya dulu, paling lama ±12 s
             except subprocess.TimeoutExpired:
                 p.kill()
 
@@ -345,11 +374,55 @@ def read_tulis(path, ref):
     rows, rounds = [], {}
     with open(path, newline='', encoding='utf-8') as fh:
         for r in csv.DictReader(fh):
+            if r['status'] == 'antre':  # laporan dibuat, tetapi di putaran ini belum sempat dikirim
+                continue
             t = parse_tod(r['waktu'], ref)
-            ok = r['status'] == '201' and not r['error']
+            ok = r['status'] in ('200', '201') and not r['error']
             rows.append((t, ok, (r['web'], r['db_node'])))
             rounds.setdefault(t, []).append(ok)
     return rows, [(t, all(v)) for t, v in sorted(rounds.items())]
+
+
+# ---------------------------------------------------------------- laporan hilang / ganda
+
+def id_terakhir(inv):
+    return max(int(sql(inv, h, 'SELECT COALESCE(MAX(id), 0) FROM telemetry')[0]) for h in inv['dbs'])
+
+
+def periksa_laporan(inv, path, id_awal, batas=20):
+    """Cocokkan nomor semua laporan yang dibuat drone (dari CSV) dengan baris baru di tabel, di SETIAP node DB."""
+    with open(path, newline='', encoding='utf-8') as fh:
+        semua = list(csv.DictReader(fh))
+    kirim = [r for r in semua if r['status'] != 'antre']
+    dibuat = {r['msg_id'] for r in semua}
+    end = time.time() + batas
+    while True:  # node yang baru bergabung bisa tertinggal sebentar
+        isi = {h: Counter(sql(inv, h, "SELECT COALESCE(msg_id, 'tanpa nomor') FROM telemetry "
+                                      f"WHERE id > {id_awal} AND drone_id LIKE 'SCOUT-%'")) for h in inv['dbs']}
+        gtid = {h: sql(inv, h, 'SELECT @@global.gtid_executed') for h in inv['dbs']}
+        sama = all(isi[h] == isi[inv['dbs'][0]] and gtid[h] == gtid[inv['dbs'][0]] for h in inv['dbs'])
+        if sama or time.time() > end:
+            break
+        time.sleep(1)
+    return {
+        'dibuat': len(dibuat),
+        'hilang': max(sum(m not in baris for m in dibuat) for baris in isi.values()),
+        'ganda': max(sum(baris.values()) - sum(m in baris for m in dibuat) for baris in isi.values()),
+        'node_sama': sama,  # isi tabel dan gtid_executed sama persis di semua node DB
+        'kirim_ulang': len(kirim) - len({r['msg_id'] for r in kirim}),
+        'sudah_ada': sum(r['status'] == '200' for r in kirim),  # sudah tersimpan, hanya balasannya yang tidak sampai
+        'terlama_s': round(max((float(r['umur_s']) for r in kirim if r['status'] in ('200', '201')), default=0), 2),
+    }
+
+
+def teks_laporan(p):
+    return (f"laporan dibuat {p['dibuat']}, hilang {p['hilang']}, ganda {p['ganda']}, dikirim ulang {p['kirim_ulang']} "
+            f"(sudah tersimpan {p['sudah_ada']}), paling lama {p['terlama_s']} s, "
+            f"isi + GTID semua node DB {'sama' if p['node_sama'] else 'BERBEDA'}")
+
+
+def utuh(p):
+    return p['hilang'] == 0 and p['ganda'] == 0 and p['node_sama']
 
 
 # ---------------------------------------------------------------- skenario
@@ -481,6 +554,69 @@ def sk_db(inv, args):
                       'rejoin_s': back['online'] - t_r}}
 
 
+ANGGOTA_ONLINE = ("SELECT CONCAT(SUM(MEMBER_STATE = 'ONLINE'), ' dari ', COUNT(*)) "
+                  'FROM performance_schema.replication_group_members')
+
+
+def sk_partisi(inv, args):
+    """Primary terputus dari dua node DB lain, tetapi web masih bisa menghubunginya. Selama terputus, node itu terus
+    dicoba ditulisi langsung: satu tulis saja yang diterima berarti datanya bercabang dua."""
+    lama = fresh_status(inv)['db']['primary']
+    ip = inv['ip'][lama]
+    id_awal = id_terakhir(inv)
+    sisipan = "INSERT INTO telemetry (msg_id, drone_id, lat, lon) VALUES (UUID(), 'UJI-PARTISI', 0, 0)"
+    coba = (f'while nft list table {TABEL_DB} >/dev/null 2>&1; do timeout 1 mysql -uroot {inv["app_db"]} '
+            f'-e "{sisipan}" 2>/dev/null && echo diterima || echo ditolak; sleep 0.5; done')
+    t_a = time.time()
+    aksi(ip, putus_db(inv, lama))
+    penulis = di_node(ip, coba, wait=False, stdout=subprocess.PIPE)
+    seen, s2 = watch(inv, {'primary': lambda s: s['db'].get('ok') and s['db'].get('primary') not in (None, lama)},
+                     90, 'primary baru')
+    time.sleep(HOLD)
+    terlihat = sql(inv, lama, ANGGOTA_ONLINE)[0]
+    t_r = time.time()
+    aksi(ip, SAMBUNG_DB)
+    percobaan = penulis.communicate(timeout=30)[0].split()
+    back, _ = watch(inv, {'online': lambda s: member(s, lama).get('state') == 'ONLINE'}, 240, f'{lama} ONLINE')
+    hitung = f"SELECT COUNT(*) FROM telemetry WHERE id > {id_awal} AND drone_id = 'UJI-PARTISI'"
+    tersisa = max(int(sql(inv, h, hitung)[0]) for h in inv['dbs'])
+    return {'aksi': f'jaringan {lama} (primary) ke dua node DB lain diputus', 'target': lama,
+            'primary_baru': s2['db']['primary'], 't_aksi': t_a, 't_pulih': t_r,
+            'terpotong': {'anggota_online_terlihat': terlihat, 'tulis_dicoba': len(percobaan),
+                          'tulis_diterima': percobaan.count('diterima'), 'baris_tersisa': tersisa},
+            'waktu': {'primary_baru_s': seen['primary'] - t_a, 'rejoin_s': back['online'] - t_r}}
+
+
+def sk_quorum(inv, args):
+    """Quorum hilang dan grupnya tidak bisa sembuh sendiri: ketiga node DB saling terputus, lalu satu MySQL crash dan
+    menyala lagi (di luar grup), satu lagi macet. Pemulihannya sepenuhnya oleh db-recover.yml, seperti di start.sh."""
+    utama = fresh_status(inv)['db']['primary']
+    crash, macet = [h for h in inv['dbs'] if h != utama][:2]
+    t_a = time.time()
+    for h in inv['dbs']:
+        aksi(inv['ip'][h], putus_db(inv, h))
+    t_beku = tunggu(lambda: all(sql(inv, h, ANGGOTA_ONLINE)[0].startswith('1 ') for h in inv['dbs']), 40,
+                    'semua node DB kehilangan mayoritas')
+    aksi(inv['ip'][crash], 'pkill -KILL -x mysqld')
+    aksi(inv['ip'][macet], 'pkill -STOP -x mysqld')
+    tunggu(lambda: di_node(inv['ip'][crash], 'mysql -uroot -e "SELECT 1"').returncode == 0, 60, f'{crash} menyala lagi')
+    time.sleep(HOLD)
+    t_r = time.time()
+    for h in inv['dbs']:
+        aksi(inv['ip'][h], SAMBUNG_DB)
+    r = subprocess.run(['ansible-playbook', 'playbooks/db-recover.yml'], cwd=ROOT / 'ansible', capture_output=True,
+                       env={**os.environ, 'ANSIBLE_CONFIG': str(ROOT / 'ansible' / 'ansible.cfg')}, text=True,
+                       timeout=900, check=False)
+    if r.returncode or '[CHANGED] quorum hilang' not in r.stdout:
+        raise RuntimeError(f'db-recover.yml rc {r.returncode}: {r.stdout[-1500:]}')
+    back, _ = watch(inv, {'online': lambda s: all(member(s, h).get('state') == 'ONLINE' for h in inv['dbs'])}, 120,
+                    'semua node DB ONLINE')
+    time.sleep(20)  # beri waktu antrean drone habis terkirim
+    return {'aksi': f'jaringan antar node DB diputus, MySQL {crash} di-kill -9, MySQL {macet} dibekukan; lalu '
+                    'db-recover.yml', 'target': '+'.join(inv['dbs']), 't_aksi': t_a, 't_pulih': t_r,
+            'waktu': {'quorum_hilang_s': t_beku - t_a, 'cluster_pulih_s': back['online'] - t_r}}
+
+
 def sk_gabungan(inv, args):
     holder, other = inv['lbs'][:2]
     s = fresh_status(inv)
@@ -523,6 +659,8 @@ SKENARIO = {  # urutan jalan di tiap putaran; judul untuk tabel ada di matriks_l
     'lb-vrrp-crash': sk_sembuh_sendiri('kill -9 proses VRRP (dinyalakan lagi oleh induknya)', KILL_VRRP),
     'split-brain': sk_split,
     'db-primary': sk_db,
+    'db-partisi': sk_partisi,
+    'db-quorum': sk_quorum,
     'gabungan': sk_gabungan,
     'lb-listrik': sk_listrik,
 }
@@ -544,6 +682,7 @@ def run_trial(inv, args, out, name, rnd):
     log(f'== {label}: menunggu lab sehat')
     warm_ssh(inv)
     wait_healthy(inv)
+    id_awal = id_terakhir(inv)
     m = Pengukur(inv, out, label)
     t_start = time.time()
     try:
@@ -561,10 +700,11 @@ def run_trial(inv, args, out, name, rnd):
     hasil = {
         'skenario': name, 'putaran': rnd, 'mulai': datetime.fromtimestamp(t_start).isoformat(timespec='seconds'),
         'aksi': res['aksi'], 'target': res.get('target'), 'primary_baru': res.get('primary_baru'),
-        'pemegang_vip': res.get('pemegang_vip'),
+        'pemegang_vip': res.get('pemegang_vip'), 'terpotong': res.get('terpotong'),
         'waktu': {k: round(v, 2) for k, v in res['waktu'].items()},
         'baca': summarize(baca, t_r),
         'tulis': summarize(tulis_rows, t_r, tulis_rounds),
+        'laporan': periksa_laporan(inv, m.tulis, id_awal),
         'per_web': {}, 'per_lb': {}, 'per_db': {},
         't_pulih': round(t_r - t_a, 2) if t_r else None,
         'jurnal': [f'{t - t_a:+.2f} {lb}: {pesan}' for t, lb, pesan in kejadian],  # detik sejak aksi
@@ -582,12 +722,16 @@ def run_trial(inv, args, out, name, rnd):
         f"({b['gagal']['gangguan_s']} s), tulis gagal {w['gagal']['gagal']}/{w['gagal']['total']} | saat pulih: baca "
         f"gagal {b['pulih']['gagal']}/{b['pulih']['total']} ({b['pulih']['gangguan_s']} s), tulis gagal "
         f"{w['pulih']['gagal']}/{w['pulih']['total']}")
+    log(f"   {teks_laporan(hasil['laporan'])}")
+    if hasil['terpotong']:
+        log(f"   node terpotong: {hasil['terpotong']}")
     return label, hasil
 
 
 # ---------------------------------------------------------------- amati (scale-out dari Windows)
 
 def amati(inv, out, label):
+    id_awal = id_terakhir(inv)
     m = Pengukur(inv, out, label)
     stop_file = out / f'STOP-{label}'
     stop_file.unlink(missing_ok=True)
@@ -606,7 +750,9 @@ def amati(inv, out, label):
     w = summarize(tulis_rows, None, tulis_rounds)['gagal']
     log(f"{label}: {round(time.time() - t_start)} s, baca gagal {b['gagal']}/{b['total']} ({b['gangguan_s']} s), "
         f"tulis gagal {w['gagal']}/{w['total']}")
-    print(json.dumps({'baca': b, 'tulis': w}))
+    laporan = periksa_laporan(inv, m.tulis, id_awal)
+    log(teks_laporan(laporan))
+    print(json.dumps({'baca': b, 'tulis': w, 'laporan': laporan}))
 
 
 def main():
@@ -652,12 +798,15 @@ def main():
 
     warm_ssh(inv)
     data = load_json(out)
+    rusak = []
     log(f"{len(plan)} percobaan: {', '.join(f'{n}-r{r}' for n, r in plan)}")
     try:
         for name, rnd in plan:
             label, hasil = run_trial(inv, args, out, name, rnd)
             data[label] = hasil
             save_json(out, data)
+            if not utuh(hasil['laporan']) or (hasil['terpotong'] or {}).get('tulis_diterima'):
+                rusak.append(label)
     except BaseException as err:  # termasuk Ctrl+C: tetap pulihkan semua layanan
         log(f'BERHENTI: {type(err).__name__}: {err}')
         raise
@@ -665,7 +814,10 @@ def main():
         log('Memastikan semua layanan menyala lagi ...')
         restore_all(inv)
         tulis_laporan(data)
-    log('Selesai.')
+    if rusak:
+        log(f'[GAGAL] data tidak utuh di: {", ".join(rusak)}')
+        return 1
+    log('Selesai. Tidak ada laporan yang hilang atau ganda.')
     return 0
 
 
