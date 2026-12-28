@@ -11,6 +11,10 @@
 __pycache__/
 *.pyc
 
+# Hasil uji coba matriks (folder bawaan --folder uji). Hasil resmi disimpan per fase: docs/hasil/fase<N>/
+docs/hasil/uji/
+docs/hasil/uji-matriks.md
+
 # OS / editor
 .DS_Store
 Thumbs.db

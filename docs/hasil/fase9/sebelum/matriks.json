@@ -1,0 +1,894 @@
+{
+ "lb-haproxy-r1": {
+  "skenario": "lb-haproxy",
+  "putaran": 1,
+  "mulai": "2026-12-28T12:29:42",
+  "aksi": "systemctl stop haproxy di lb1",
+  "target": "lb1",
+  "primary_baru": null,
+  "pemegang_vip": [
+   "lb2"
+  ],
+  "waktu": {
+   "vip_pindah_s": 6.49,
+   "vip_kembali_s": 6.33,
+   "lb1_lepas_s": 6.21,
+   "lb2_master_s": 6.21,
+   "lb1_master_s": 6.08
+  },
+  "baca": {
+   "gagal": {
+    "total": 82,
+    "gagal": 30,
+    "gangguan_s": 6.03
+   },
+   "pulih": {
+    "total": 56,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 54,
+    "gagal": 21,
+    "gangguan_s": 7.0
+   },
+   "pulih": {
+    "total": 30,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web3": 36,
+   "web2": 35,
+   "web1": 37
+  },
+  "per_lb": {
+   "lb1": 51,
+   "lb2": 57
+  },
+  "per_db": {
+   "db1": 63
+  },
+  "t_pulih": 11.56,
+  "jurnal": [
+   "+1.15 lb1: Script `chk_haproxy` now returning 7",
+   "+3.15 lb1: (VI_WEB) Changing effective priority from 150 to 90",
+   "+3.61 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+4.60 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+5.61 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+6.21 lb2: (VI_WEB) Entering MASTER STATE",
+   "+6.21 lb1: (VI_WEB) Master received advert from 192.168.10.12 with higher priority 100, ours 90",
+   "+6.21 lb1: (VI_WEB) Entering BACKUP STATE",
+   "+13.15 lb1: Script `chk_haproxy` now returning 0",
+   "+15.15 lb1: (VI_WEB) Changing effective priority from 90 to 150",
+   "+15.23 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+16.23 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+17.23 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+17.64 lb1: (VI_WEB) Entering MASTER STATE",
+   "+17.64 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+17.64 lb2: (VI_WEB) Entering BACKUP STATE"
+  ],
+  "csv": [
+   "lb-haproxy-r1-baca.csv",
+   "lb-haproxy-r1-tulis.csv"
+  ]
+ },
+ "lb-haproxy-crash-r1": {
+  "skenario": "lb-haproxy-crash",
+  "putaran": 1,
+  "mulai": "2026-12-28T12:30:10",
+  "aksi": "kill -9 haproxy (systemd menyalakannya lagi) di lb1",
+  "target": "lb1",
+  "primary_baru": null,
+  "pemegang_vip": null,
+  "waktu": {},
+  "baca": {
+   "gagal": {
+    "total": 109,
+    "gagal": 1,
+    "gangguan_s": 0.2
+   },
+   "pulih": {
+    "total": 0,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 66,
+    "gagal": 3,
+    "gangguan_s": 1.0
+   },
+   "pulih": {
+    "total": 0,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web1": 37,
+   "web3": 37,
+   "web2": 34
+  },
+  "per_lb": {
+   "lb1": 108
+  },
+  "per_db": {
+   "db1": 63
+  },
+  "t_pulih": null,
+  "jurnal": [],
+  "csv": [
+   "lb-haproxy-crash-r1-baca.csv",
+   "lb-haproxy-crash-r1-tulis.csv"
+  ]
+ },
+ "lb-haproxy-r2": {
+  "skenario": "lb-haproxy",
+  "putaran": 2,
+  "mulai": "2026-12-28T12:30:33",
+  "aksi": "systemctl stop haproxy di lb1",
+  "target": "lb1",
+  "primary_baru": null,
+  "pemegang_vip": [
+   "lb2"
+  ],
+  "waktu": {
+   "vip_pindah_s": 5.55,
+   "vip_kembali_s": 6.5,
+   "lb1_lepas_s": 5.46,
+   "lb2_master_s": 5.46,
+   "lb1_master_s": 6.27
+  },
+  "baca": {
+   "gagal": {
+    "total": 77,
+    "gagal": 27,
+    "gangguan_s": 5.43
+   },
+   "pulih": {
+    "total": 58,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 48,
+    "gagal": 18,
+    "gangguan_s": 6.0
+   },
+   "pulih": {
+    "total": 33,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web1": 35,
+   "web3": 36,
+   "web2": 37
+  },
+  "per_lb": {
+   "lb1": 51,
+   "lb2": 57
+  },
+  "per_db": {
+   "db1": 63
+  },
+  "t_pulih": 10.62,
+  "jurnal": [
+   "+0.31 lb1: Script `chk_haproxy` now returning 7",
+   "+2.31 lb1: (VI_WEB) Changing effective priority from 150 to 90",
+   "+2.85 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+3.86 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+4.86 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+5.46 lb2: (VI_WEB) Entering MASTER STATE",
+   "+5.46 lb1: (VI_WEB) Master received advert from 192.168.10.12 with higher priority 100, ours 90",
+   "+5.46 lb1: (VI_WEB) Entering BACKUP STATE",
+   "+12.31 lb1: Script `chk_haproxy` now returning 0",
+   "+14.31 lb1: (VI_WEB) Changing effective priority from 90 to 150",
+   "+14.48 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+15.48 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+16.48 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+16.89 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+16.89 lb1: (VI_WEB) Entering MASTER STATE",
+   "+16.89 lb2: (VI_WEB) Entering BACKUP STATE"
+  ],
+  "csv": [
+   "lb-haproxy-r2-baca.csv",
+   "lb-haproxy-r2-tulis.csv"
+  ]
+ },
+ "lb-haproxy-crash-r2": {
+  "skenario": "lb-haproxy-crash",
+  "putaran": 2,
+  "mulai": "2026-12-28T12:31:00",
+  "aksi": "kill -9 haproxy (systemd menyalakannya lagi) di lb1",
+  "target": "lb1",
+  "primary_baru": null,
+  "pemegang_vip": null,
+  "waktu": {},
+  "baca": {
+   "gagal": {
+    "total": 109,
+    "gagal": 2,
+    "gangguan_s": 0.4
+   },
+   "pulih": {
+    "total": 0,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 66,
+    "gagal": 3,
+    "gangguan_s": 1.0
+   },
+   "pulih": {
+    "total": 0,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web2": 36,
+   "web1": 38,
+   "web3": 33
+  },
+  "per_lb": {
+   "lb1": 107
+  },
+  "per_db": {
+   "db1": 63
+  },
+  "t_pulih": null,
+  "jurnal": [],
+  "csv": [
+   "lb-haproxy-crash-r2-baca.csv",
+   "lb-haproxy-crash-r2-tulis.csv"
+  ]
+ },
+ "lb-haproxy-r3": {
+  "skenario": "lb-haproxy",
+  "putaran": 3,
+  "mulai": "2026-12-28T12:31:23",
+  "aksi": "systemctl stop haproxy di lb1",
+  "target": "lb1",
+  "primary_baru": null,
+  "pemegang_vip": [
+   "lb2"
+  ],
+  "waktu": {
+   "vip_pindah_s": 5.65,
+   "vip_kembali_s": 6.18,
+   "lb1_lepas_s": 5.34,
+   "lb2_master_s": 5.34,
+   "lb1_master_s": 6.03
+  },
+  "baca": {
+   "gagal": {
+    "total": 77,
+    "gagal": 26,
+    "gangguan_s": 5.29
+   },
+   "pulih": {
+    "total": 56,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 51,
+    "gagal": 18,
+    "gangguan_s": 6.0
+   },
+   "pulih": {
+    "total": 30,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web1": 36,
+   "web2": 39,
+   "web3": 32
+  },
+  "per_lb": {
+   "lb1": 50,
+   "lb2": 57
+  },
+  "per_db": {
+   "db1": 63
+  },
+  "t_pulih": 10.74,
+  "jurnal": [
+   "+0.11 lb1: Script `chk_haproxy` now returning 7",
+   "+2.12 lb1: (VI_WEB) Changing effective priority from 150 to 90",
+   "+2.73 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+3.73 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+4.73 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+5.34 lb2: (VI_WEB) Entering MASTER STATE",
+   "+5.34 lb1: (VI_WEB) Master received advert from 192.168.10.12 with higher priority 100, ours 90",
+   "+5.34 lb1: (VI_WEB) Entering BACKUP STATE",
+   "+12.12 lb1: Script `chk_haproxy` now returning 0",
+   "+14.12 lb1: (VI_WEB) Changing effective priority from 90 to 150",
+   "+14.35 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+15.35 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+16.35 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+16.76 lb1: (VI_WEB) Entering MASTER STATE",
+   "+16.76 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+16.77 lb2: (VI_WEB) Entering BACKUP STATE"
+  ],
+  "csv": [
+   "lb-haproxy-r3-baca.csv",
+   "lb-haproxy-r3-tulis.csv"
+  ]
+ },
+ "lb-haproxy-crash-r3": {
+  "skenario": "lb-haproxy-crash",
+  "putaran": 3,
+  "mulai": "2026-12-28T12:31:50",
+  "aksi": "kill -9 haproxy (systemd menyalakannya lagi) di lb1",
+  "target": "lb1",
+  "primary_baru": null,
+  "pemegang_vip": null,
+  "waktu": {},
+  "baca": {
+   "gagal": {
+    "total": 109,
+    "gagal": 2,
+    "gangguan_s": 0.4
+   },
+   "pulih": {
+    "total": 0,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 66,
+    "gagal": 3,
+    "gangguan_s": 1.0
+   },
+   "pulih": {
+    "total": 0,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web3": 37,
+   "web2": 34,
+   "web1": 36
+  },
+  "per_lb": {
+   "lb1": 107
+  },
+  "per_db": {
+   "db1": 63
+  },
+  "t_pulih": null,
+  "jurnal": [],
+  "csv": [
+   "lb-haproxy-crash-r3-baca.csv",
+   "lb-haproxy-crash-r3-tulis.csv"
+  ]
+ },
+ "split-brain-r1": {
+  "skenario": "split-brain",
+  "putaran": 1,
+  "mulai": "2026-12-28T12:32:20",
+  "aksi": "advert VRRP diblokir dua arah di lb2",
+  "target": "lb2",
+  "primary_baru": null,
+  "pemegang_vip": [
+   "lb1",
+   "lb2"
+  ],
+  "waktu": {
+   "dua_master_s": 3.12,
+   "vip_kembali_s": 0.48,
+   "lb2_master_s": 3.06
+  },
+  "baca": {
+   "gagal": {
+    "total": 68,
+    "gagal": 1,
+    "gangguan_s": 0.2
+   },
+   "pulih": {
+    "total": 27,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 42,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 17,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web2": 33,
+   "web1": 30,
+   "web3": 31
+  },
+  "per_lb": {
+   "lb1": 65,
+   "lb2": 29
+  },
+  "per_db": {
+   "db1": 59
+  },
+  "t_pulih": 8.71,
+  "jurnal": [
+   "+3.06 lb2: (VI_WEB) Entering MASTER STATE",
+   "+9.07 lb1: (VI_WEB) Received advert from 192.168.10.12 with lower priority 100, ours 150, forcing new election",
+   "+9.07 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+9.07 lb2: (VI_WEB) Entering BACKUP STATE"
+  ],
+  "csv": [
+   "split-brain-r1-baca.csv",
+   "split-brain-r1-tulis.csv"
+  ]
+ },
+ "split-brain-r2": {
+  "skenario": "split-brain",
+  "putaran": 2,
+  "mulai": "2026-12-28T12:32:40",
+  "aksi": "advert VRRP diblokir dua arah di lb2",
+  "target": "lb2",
+  "primary_baru": null,
+  "pemegang_vip": [
+   "lb1",
+   "lb2"
+  ],
+  "waktu": {
+   "dua_master_s": 3.08,
+   "vip_kembali_s": 54.33,
+   "lb2_master_s": 2.91
+  },
+  "baca": {
+   "gagal": {
+    "total": 65,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 80,
+    "gagal": 54,
+    "gangguan_s": 54.18
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 42,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 45,
+    "gagal": 26,
+    "gangguan_s": 54.0
+   }
+  },
+  "per_web": {
+   "web3": 30,
+   "web1": 30,
+   "web2": 31
+  },
+  "per_lb": {
+   "lb1": 64,
+   "lb2": 27
+  },
+  "per_db": {
+   "db1": 61
+  },
+  "t_pulih": 8.2,
+  "jurnal": [
+   "+2.91 lb2: (VI_WEB) Entering MASTER STATE",
+   "+8.32 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+8.32 lb2: (VI_WEB) Entering BACKUP STATE"
+  ],
+  "csv": [
+   "split-brain-r2-baca.csv",
+   "split-brain-r2-tulis.csv"
+  ]
+ },
+ "split-brain-r3": {
+  "skenario": "split-brain",
+  "putaran": 3,
+  "mulai": "2026-12-28T12:33:53",
+  "aksi": "advert VRRP diblokir dua arah di lb2",
+  "target": "lb2",
+  "primary_baru": null,
+  "pemegang_vip": [
+   "lb1",
+   "lb2"
+  ],
+  "waktu": {
+   "dua_master_s": 2.89,
+   "vip_kembali_s": 55.75,
+   "lb2_master_s": 2.86
+  },
+  "baca": {
+   "gagal": {
+    "total": 65,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 83,
+    "gagal": 55,
+    "gangguan_s": 55.19
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 42,
+    "gagal": 1,
+    "gangguan_s": 55.0
+   },
+   "pulih": {
+    "total": 45,
+    "gagal": 26,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web1": 31,
+   "web3": 30,
+   "web2": 32
+  },
+  "per_lb": {
+   "lb1": 66,
+   "lb2": 27
+  },
+  "per_db": {
+   "db1": 60
+  },
+  "t_pulih": 8.07,
+  "jurnal": [
+   "+2.86 lb2: (VI_WEB) Entering MASTER STATE",
+   "+8.27 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+8.27 lb2: (VI_WEB) Entering BACKUP STATE"
+  ],
+  "csv": [
+   "split-brain-r3-baca.csv",
+   "split-brain-r3-tulis.csv"
+  ]
+ },
+ "split-brain-r4": {
+  "skenario": "split-brain",
+  "putaran": 4,
+  "mulai": "2026-12-28T12:35:08",
+  "aksi": "advert VRRP diblokir dua arah di lb2",
+  "target": "lb2",
+  "primary_baru": null,
+  "pemegang_vip": [
+   "lb1",
+   "lb2"
+  ],
+  "waktu": {
+   "dua_master_s": 3.65,
+   "vip_kembali_s": 0.52,
+   "lb2_master_s": 3.53
+  },
+  "baca": {
+   "gagal": {
+    "total": 71,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 27,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 45,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 15,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web2": 33,
+   "web1": 31,
+   "web3": 34
+  },
+  "per_lb": {
+   "lb1": 68,
+   "lb2": 30
+  },
+  "per_db": {
+   "db1": 60
+  },
+  "t_pulih": 9.28,
+  "jurnal": [
+   "+3.53 lb2: (VI_WEB) Entering MASTER STATE",
+   "+9.54 lb1: (VI_WEB) Received advert from 192.168.10.12 with lower priority 100, ours 150, forcing new election",
+   "+9.54 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+9.54 lb2: (VI_WEB) Entering BACKUP STATE"
+  ],
+  "csv": [
+   "split-brain-r4-baca.csv",
+   "split-brain-r4-tulis.csv"
+  ]
+ },
+ "split-brain-r5": {
+  "skenario": "split-brain",
+  "putaran": 5,
+  "mulai": "2026-12-28T12:35:28",
+  "aksi": "advert VRRP diblokir dua arah di lb2",
+  "target": "lb2",
+  "primary_baru": null,
+  "pemegang_vip": [
+   "lb1",
+   "lb2"
+  ],
+  "waktu": {
+   "dua_master_s": 2.89,
+   "vip_kembali_s": 0.51,
+   "lb2_master_s": 2.79
+  },
+  "baca": {
+   "gagal": {
+    "total": 66,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 28,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 45,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 12,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web1": 31,
+   "web2": 32,
+   "web3": 31
+  },
+  "per_lb": {
+   "lb1": 64,
+   "lb2": 30
+  },
+  "per_db": {
+   "db1": 57
+  },
+  "t_pulih": 8.39,
+  "jurnal": [
+   "+2.79 lb2: (VI_WEB) Entering MASTER STATE",
+   "+8.80 lb1: (VI_WEB) Received advert from 192.168.10.12 with lower priority 100, ours 150, forcing new election",
+   "+8.80 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+8.80 lb2: (VI_WEB) Entering BACKUP STATE"
+  ],
+  "csv": [
+   "split-brain-r5-baca.csv",
+   "split-brain-r5-tulis.csv"
+  ]
+ },
+ "split-brain-r6": {
+  "skenario": "split-brain",
+  "putaran": 6,
+  "mulai": "2026-12-28T12:35:48",
+  "aksi": "advert VRRP diblokir dua arah di lb2",
+  "target": "lb2",
+  "primary_baru": null,
+  "pemegang_vip": [
+   "lb1",
+   "lb2"
+  ],
+  "waktu": {
+   "dua_master_s": 3.09,
+   "vip_kembali_s": 0.87,
+   "lb2_master_s": 2.94
+  },
+  "baca": {
+   "gagal": {
+    "total": 66,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 29,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 42,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 16,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web2": 37,
+   "web3": 30,
+   "web1": 28
+  },
+  "per_lb": {
+   "lb1": 65,
+   "lb2": 30
+  },
+  "per_db": {
+   "db1": 58
+  },
+  "t_pulih": 8.32,
+  "jurnal": [
+   "+2.94 lb2: (VI_WEB) Entering MASTER STATE",
+   "+8.95 lb1: (VI_WEB) Received advert from 192.168.10.12 with lower priority 100, ours 150, forcing new election",
+   "+8.95 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+8.95 lb2: (VI_WEB) Entering BACKUP STATE"
+  ],
+  "csv": [
+   "split-brain-r6-baca.csv",
+   "split-brain-r6-tulis.csv"
+  ]
+ },
+ "split-brain-r7": {
+  "skenario": "split-brain",
+  "putaran": 7,
+  "mulai": "2026-12-28T12:36:08",
+  "aksi": "advert VRRP diblokir dua arah di lb2",
+  "target": "lb2",
+  "primary_baru": null,
+  "pemegang_vip": [
+   "lb1",
+   "lb2"
+  ],
+  "waktu": {
+   "dua_master_s": 2.88,
+   "vip_kembali_s": 56.52,
+   "lb2_master_s": 2.71
+  },
+  "baca": {
+   "gagal": {
+    "total": 64,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 83,
+    "gagal": 56,
+    "gangguan_s": 56.18
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 42,
+    "gagal": 3,
+    "gangguan_s": 56.0
+   },
+   "pulih": {
+    "total": 44,
+    "gagal": 25,
+    "gangguan_s": 0
+   }
+  },
+  "per_web": {
+   "web1": 31,
+   "web3": 31,
+   "web2": 29
+  },
+  "per_lb": {
+   "lb1": 64,
+   "lb2": 27
+  },
+  "per_db": {
+   "db1": 58
+  },
+  "t_pulih": 7.94,
+  "jurnal": [
+   "+2.71 lb2: (VI_WEB) Entering MASTER STATE",
+   "+8.12 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+8.12 lb2: (VI_WEB) Entering BACKUP STATE"
+  ],
+  "csv": [
+   "split-brain-r7-baca.csv",
+   "split-brain-r7-tulis.csv"
+  ]
+ },
+ "split-brain-r8": {
+  "skenario": "split-brain",
+  "putaran": 8,
+  "mulai": "2026-12-28T12:37:23",
+  "aksi": "advert VRRP diblokir dua arah di lb2",
+  "target": "lb2",
+  "primary_baru": null,
+  "pemegang_vip": [
+   "lb1",
+   "lb2"
+  ],
+  "waktu": {
+   "dua_master_s": 2.87,
+   "vip_kembali_s": 52.92,
+   "lb2_master_s": 2.78
+  },
+  "baca": {
+   "gagal": {
+    "total": 68,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 77,
+    "gagal": 53,
+    "gangguan_s": 53.17
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 42,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 42,
+    "gagal": 26,
+    "gangguan_s": 53.0
+   }
+  },
+  "per_web": {
+   "web1": 31,
+   "web2": 33,
+   "web3": 28
+  },
+  "per_lb": {
+   "lb1": 60,
+   "lb2": 32
+  },
+  "per_db": {
+   "db1": 58
+  },
+  "t_pulih": 8.78,
+  "jurnal": [
+   "+2.78 lb2: (VI_WEB) Entering MASTER STATE",
+   "+9.20 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+9.20 lb2: (VI_WEB) Entering BACKUP STATE"
+  ],
+  "csv": [
+   "split-brain-r8-baca.csv",
+   "split-brain-r8-tulis.csv"
+  ]
+ }
+}

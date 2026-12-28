@@ -2,9 +2,10 @@
 # --- Keepalived (VRRP) ---
 keepalived_vrid: 51
 keepalived_auth_pass: "{{ vault_keepalived_auth_pass }}"
-# Saat HAProxy di sebuah LB mati, priority LB itu turun sebesar nilai ini.
+# Saat HAProxy di sebuah LB macet (prosesnya ada, tapi tidak menjawab), priority LB itu turun sebesar nilai ini.
 # Harus cukup besar: lb1 150 - 60 = 90 < 100 (lb2) → VIP pindah ke lb2.
-# Dengan -30: 150 - 30 = 120 > 100 → VIP TIDAK pindah walau HAProxy lb1 mati.
+# Dengan -30: 150 - 30 = 120 > 100 → VIP TIDAK pindah walau HAProxy lb1 macet.
+# HAProxy yang mati (prosesnya hilang) tidak lewat hitungan ini: VIP langsung dilepas (vrrp_track_process).
 keepalived_check_weight: -60
 
 # --- HAProxy ---

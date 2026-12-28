@@ -1,6 +1,6 @@
 # Roadmap — HA GCS Backend (Jarkom Lanjut)
 
-v4 · 26 Des 2026 · Fase 1–8 selesai dan lulus (bukti di `docs/hasil/`). Fase 9–16 = pengembangan lanjutan:
+v5 · 28 Des 2026 · Fase 1–9 selesai dan lulus (bukti di `docs/hasil/`). Fase 10–16 = pengembangan lanjutan:
 memperbaiki kelemahan yang terukur di matriks Fase 7, lalu backup, keamanan, dashboard, dan monitoring.
 
 Aturan main: satu fase dianggap selesai kalau semua **Cek lulus** terpenuhi, buktinya disimpan di
@@ -261,19 +261,32 @@ gagal (`keepalived -t` tanpa root; Ansible bawaan runner menutupi Ansible apt), 
 
 ## Fase 9 — Failover LB lebih cepat + uji kegagalan keras LB
 
-Tujuan: HAProxy mati tidak lagi menyebabkan gangguan 5 s, dan perilaku saat kegagalan "kasar" diketahui.
+Tujuan: HAProxy mati tidak lagi menyebabkan gangguan 5 s, dan perilaku saat kegagalan "kasar" diketahui. Selesai
+2026-12-28, bukti: `docs/hasil/fase9-failover-lb.md`.
 
-- [ ] `vrrp_track_process` untuk haproxy tanpa weight: proses hilang → instance FAULT → lb1 langsung melepas VIP.
+- [x] `vrrp_track_process` untuk haproxy tanpa weight: proses hilang → instance FAULT → lb1 langsung melepas VIP.
   `chk_haproxy` (curl, weight −60) tetap untuk HAProxy yang hidup tapi macet, jadi hitungan 150 − 60 = 90 (P10)
   tetap berlaku.
-- [ ] Uji HAProxy macet (`kill -STOP`) → VIP pindah lewat jalur priority.
-- [ ] Skenario baru: keepalived di-kill paksa (crash, tidak sempat pamit), VM lb1 mati mendadak (`VBoxManage
-  controlvm ... poweroff`, dari laptop), split brain (VRRP antar LB diblokir → dua MASTER).
+- [x] Uji HAProxy macet (`kill -STOP`) → VIP pindah lewat jalur priority.
+- [x] Skenario baru: keepalived di-kill paksa (crash, tidak sempat pamit), VM lb1 mati mendadak (`VBoxManage
+  controlvm ... poweroff`, dari laptop), split brain (VRRP antar LB diblokir → dua MASTER). Ditambah dari hasil uji:
+  `higher_prio_send_advert`, karena client tersangkut ±55 s di separuh pemulihan split brain.
+
+```bash
+./scripts/ctrl.sh ansible-playbook playbooks/site.yml --tags keepalived
+./scripts/ctrl.sh python3 /vagrant/tests/matriks.py --only lb-haproxy,lb-macet,lb-crash,split-brain
+./tests/lb_mati_listrik.sh 3        # dari Git Bash di laptop
+```
 
 **Cek lulus:**
 - `matriks.py --only lb-haproxy` 3×: VIP pindah ≤ 1,5 s (Fase 7: 5,6 s)
 - HAProxy macet → VIP pindah lewat priority; journal lb2 mencatat advert priority 90
 - Skenario baru terukur 3× dan dijelaskan di `catatan-analisis.md`; skenario Fase 7 lain tidak memburuk
+
+✅ HAProxy lb1 mati: VIP pindah 1,14–1,18 s (sebelumnya 5,55–6,49 s), tulis gagal 57 → 0. HAProxy macet: pindah lewat
+priority 90 (3 advert di journal lb2), ±8 s. Keepalived crash total 0 request gagal; proses VRRP crash dan VM lb1 mati
+listrik ±3 s. Split brain: client tersangkut 4 dari 8 → 0 dari 8. Skenario Fase 7 tidak memburuk. `site.yml` run kedua
+`changed=0`, `lint.sh` lulus di ctrl.
 
 ## Fase 10 — Tulis tanpa kehilangan data + partisi DB
 

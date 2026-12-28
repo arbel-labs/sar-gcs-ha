@@ -1,8 +1,8 @@
 # Fase 7 — Matriks skenario di kondisi akhir
 
-> Dibuat otomatis oleh `tests/matriks.py` (dijalankan di ctrl). Jangan diedit tangan: jalankan
-> `./scripts/ctrl.sh python3 /vagrant/tests/matriks.py --laporan`. Data mentah: `fase7/matriks.json`, CSV per
-> percobaan di `fase7/`.
+> Dibuat otomatis oleh `tests/matriks.py` versi Fase 7 (dijalankan di ctrl) dan sudah final: `matriks.py` sekarang
+> menolak menimpa folder `fase7`. Data mentah: `fase7/matriks.json`, CSV per percobaan di `fase7/`. Pengukuran setelah
+> failover LB diperbaiki ada di `fase9-matriks.md`.
 
 Tanggal 2026-12-15. Skenario gangguan diulang 3× (angka = rata-rata (min–maks); kolom "gagal" = jumlah
 dari semua putaran). Selama tiap percobaan, dari ctrl:

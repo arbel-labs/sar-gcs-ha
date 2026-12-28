@@ -17,26 +17,32 @@ dibangun ulang dari nol dengan `vagrant up` + satu playbook Ansible. Gabungan ma
 | Aplikasi | Dashboard GCS + API telemetry drone (`app/`) |
 | Uji | distribusi LB, probe downtime, simulator 3 drone, benchmark `ab` (`tests/`) |
 
-**Status:** Fase 1–8 sudah dijalankan di VM dan lulus; semua bukti ada di [`docs/hasil/`](docs/hasil/). Lab bisa
+**Status:** Fase 1–9 sudah dijalankan di VM dan lulus; semua bukti ada di [`docs/hasil/`](docs/hasil/). Lab bisa
 dibangun ulang dari nol dengan satu `site.yml` (±14 menit), dan web4/db4 ditambah/dikeluarkan dengan satu perintah.
 Fase 8 menambah `start.sh`/`stop.sh` (lab menyala dari keadaan apa pun dengan satu perintah dan mati tanpa dipaksa),
-jam seragam lewat chrony (selisih ≤ 2 ms), dan pemeriksaan otomatis (`lint.sh` + CI). Pengembangan lanjutan (Fase
-9–16: failover LB lebih cepat, tulis tanpa kehilangan data, backup, keamanan, dashboard offline, monitoring)
-dikerjakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md).
+jam seragam lewat chrony (selisih ≤ 2 ms), dan pemeriksaan otomatis (`lint.sh` + CI). Fase 9 mempercepat failover
+load balancer (HAProxy mati: 5–6 s → 1 s) dan menguji kegagalan kasar: proses crash, HAProxy macet, VM mati listrik,
+split brain. Pengembangan lanjutan (Fase 10–16: tulis tanpa kehilangan data, backup, keamanan, dashboard offline,
+monitoring) dikerjakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
-## Hasil utama (matriks Fase 7)
+## Hasil utama
 
-Setiap skenario gangguan diulang 3×, sambil request baca (tiap 0,2 s) dan 3 drone (tulis tiap 1 s) berjalan lewat
-VIP. Rincian: [`docs/hasil/fase7-matriks.md`](docs/hasil/fase7-matriks.md).
+Setiap skenario gangguan diulang 3× (split brain 8×), sambil request baca (tiap 0,2 s) dan 3 drone (tulis tiap 1 s)
+berjalan lewat VIP. Rincian: [`docs/hasil/fase9-failover-lb.md`](docs/hasil/fase9-failover-lb.md) dan
+[`docs/hasil/fase9-matriks.md`](docs/hasil/fase9-matriks.md); scale-out dari
+[`docs/hasil/fase7-matriks.md`](docs/hasil/fase7-matriks.md).
 
 | Skenario | Waktu kejadian | Baca gagal | Tulis gagal |
 |---|---|---|---|
-| web2 mati | DOWN di HAProxy 3,7 s | 0 / 203 | 0 / 132 |
-| Keepalived lb1 mati | VIP pindah ke lb2 1,1 s | 3 / 153 | 0 / 105 |
-| HAProxy lb1 mati | VIP pindah ke lb2 5,6 s | 78 / 231 | 54 / 147 |
-| Primary DB mati | primary baru 0,65 s | 0 / 997 | 8 / 585 |
-| lb1 + primary DB mati bersamaan | VIP pindah 1,4 s, layanan tetap jalan | 2 / 990 | 6 / 582 |
-| Tambah web4, lalu db4 | 1 baris inventory + `site.yml` per node | 0 / 2697 | 2 / 1572 (timeout disk laptop) |
+| web2 mati | DOWN di HAProxy 4,0 s | 0 / 207 | 0 / 132 |
+| Keepalived lb1 mati | VIP pindah ke lb2 1,2 s | 3 / 154 | 0 / 108 |
+| HAProxy lb1 mati | VIP pindah ke lb2 1,2 s (sebelum Fase 9: 5–6 s) | 3 / 156 | 0 / 108 |
+| HAProxy lb1 macet (proses ada, tidak menjawab) | lb2 mengambil VIP 7,4 s | 23 / 198 | 12 / 129 |
+| VM lb1 mati listrik | lb2 mengambil VIP 2,9 s | 10 / 165 | 4 / 108 |
+| Split brain (LB tidak saling mendengar) | pulih 0,5 s setelah tersambung lagi | 0 / 538 | 2 / 345 |
+| Primary DB mati | primary baru 0,64 s | 0 / 1011 | 7 / 594 |
+| lb1 + primary DB mati bersamaan | VIP dan primary pindah 1,9 s, layanan tetap jalan | 3 / 994 | 7 / 588 |
+| Tambah web4, lalu db4 (Fase 7) | 1 baris inventory + `site.yml` per node | 0 / 2697 | 2 / 1572 (timeout disk laptop) |
 
 ## Prasyarat (laptop Windows)
 
@@ -50,7 +56,7 @@ VIP. Rincian: [`docs/hasil/fase7-matriks.md`](docs/hasil/fase7-matriks.md).
 
 ## Versi yang teruji
 
-Kombinasi yang dipakai saat Fase 1–8 diuji (Desember 2026). Box dikunci di `Vagrantfile` (`BOX_VERSION`);
+Kombinasi yang dipakai saat Fase 1–9 diuji (Desember 2026). Box dikunci di `Vagrantfile` (`BOX_VERSION`);
 paket di VM diambil dari repo Ubuntu 24.04 dan repo resmi MySQL saat provisioning.
 
 | Komponen | Versi | Di mana |
@@ -116,7 +122,8 @@ Menjalankan per fase (disarankan supaya tiap bagian dipahami): lihat perintah `-
 python tests/probe.py --csv docs/hasil/fase3-x.csv       # detik gangguan saat failover LB (Ctrl+C untuk ringkasan)
 python tests/drone_sim.py --csv docs/hasil/fase4-x.csv   # 3 drone kirim telemetry, lihat primary DB berganti
 ./scripts/ctrl.sh bash /vagrant/tests/bench.sh normal    # ApacheBench, jalan di ctrl
-./scripts/ctrl.sh python3 /vagrant/tests/matriks.py     # semua skenario gangguan 3x (±15 menit) → docs/hasil/fase7-matriks.md
+./scripts/ctrl.sh python3 /vagrant/tests/matriks.py     # semua skenario gangguan 3x (±20 menit) → docs/hasil/uji-matriks.md
+./tests/lb_mati_listrik.sh                               # VM lb1 mati mendadak 3x (±4 menit), dari Git Bash di laptop
 ```
 
 ## Setelah laptop dimatikan / `vagrant halt`
@@ -189,7 +196,8 @@ SSH key ctrl ada di `.lab/` yang **tidak ikut git**. Melihat isi vault:
 | Peta dashboard kosong (hanya titik drone) | ubin peta diambil dari OpenStreetMap, butuh internet di laptop |
 | Tab Uji failover hanya menampilkan perintah terminal (tanpa tombol) | `site.yml --tags app,uji`; cek `vagrant ssh ctrl -c "systemctl status uji-api"` |
 | Tombol uji ditolak ("... masih mati") | sengaja: paling banyak satu server mati per lapisan. Klik *Pulihkan semua* dulu |
-| VIP tidak pindah saat HAProxy lb1 dimatikan | cek `keepalived_check_weight` (harus membuat 150 + weight < 100) |
+| VIP tidak pindah saat HAProxy lb1 dimatikan | `vagrant ssh lb1 -c "sudo journalctl -u keepalived -n 20 --no-pager"` harus berisi `Quorum lost for tracked process`. Kalau tidak ada: `site.yml --tags keepalived`. Untuk HAProxy yang macet (proses masih ada), cek `keepalived_check_weight`: 150 + weight harus < 100 |
+| Client tersangkut ke lb2 beberapa puluh detik setelah jaringan antar LB pulih | catatan ARP di client masih menunjuk lb2. Di Windows: `arp -d 192.168.10.10` (Command Prompt sebagai administrator). Pastikan `higher_prio_send_advert true` ada di config kedua LB (`site.yml --tags keepalived`) |
 | File skrip error `$'\r'` | file tersimpan CRLF; ubah ke LF di VS Code (pojok kanan bawah) |
 | VM berstatus *paused* sendiri, `start.sh` menolak karena ruang disk | drive folder VM penuh (disk VM terus membesar). Kosongkan ruang, lalu `"$VBOX_MSI_INSTALL_PATH/VBoxManage.exe" controlvm jarkom-<vm> resume` |
 | Node hidup tapi tidak terjangkau lewat jaringan lab; konsol VM penuh `e1000 ... Detected Tx Unit Hang` | kartu eth1 macet: `vagrant ssh <vm> -c "sudo ip link set eth1 down; sleep 1; sudo ip link set eth1 up"` (`start.sh` melakukannya otomatis saat menyalakan lab) |
@@ -207,7 +215,8 @@ scripts/               provisioning Vagrant, ctrl.sh (jalankan perintah di ctrl)
 .github/workflows/     CI: scripts/lint.sh di setiap push
 ansible/               ansible.cfg, inventory + group_vars, roles, playbooks
 app/                   PHP: dashboard (index + assets/), health, whoami, API telemetry & status
-tests/                 uji distribusi, probe downtime, simulator drone, benchmark, matriks, selisih jam (jam.sh)
+tests/                 uji distribusi, probe downtime, simulator drone, benchmark, selisih jam (jam.sh),
+                       matriks skenario (matriks.py, lb_mati_listrik.sh)
 edge-mesh/             Fase 6: skrip manual mesh fisik (versi VM otomatis: role edge_mesh)
 docs/                  ROADMAP, catatan analisis, topologi, hasil uji
 ```

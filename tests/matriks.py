@@ -1,32 +1,38 @@
 #!/usr/bin/env python3
-"""Fase 7: jalankan ulang matriks skenario uji di kondisi akhir, lalu tulis tabel hasil.
+"""Matriks skenario uji: rusak satu komponen, ukur akibatnya bagi client, pulihkan, ulangi, lalu tulis tabelnya.
 
 Dijalankan di ctrl (butuh inventory, SSH key Ansible, dan akses ke VIP):
-    ./scripts/ctrl.sh python3 /vagrant/tests/matriks.py                   # semua skenario, 3 putaran
+    ./scripts/ctrl.sh python3 /vagrant/tests/matriks.py                   # semua skenario, 3 putaran (±20 menit)
     ./scripts/ctrl.sh python3 /vagrant/tests/matriks.py --rounds 1 --only web,lb-haproxy
+    ./scripts/ctrl.sh python3 /vagrant/tests/matriks.py --folder fase9    # simpan sebagai hasil Fase 9
     ./scripts/ctrl.sh python3 /vagrant/tests/matriks.py --laporan         # tulis ulang tabel dari JSON saja
     ./scripts/ctrl.sh python3 /vagrant/tests/matriks.py --amati scaleout  # ukur terus sampai file STOP-scaleout dibuat
 
+Skenario lb-listrik (VM lb1 mati mendadak) butuh laptop, karena hanya laptop yang bisa mencabut "listrik" VM:
+    ./tests/lb_mati_listrik.sh                                            # dari Git Bash di laptop
+
 Selama tiap percobaan, dua pengukur jalan di ctrl:
     tests/probe.py      baca lewat VIP tiap 0,2 s  → request gagal, detik gangguan baca
-    tests/drone_sim.py  3 drone menulis tiap 1 s  → tulis gagal, detik gangguan tulis
-Waktu kejadian (web DOWN, VIP pindah, primary baru, anggota ONLINE lagi) dibaca dari /api/status.php lewat VIP,
-dengan jam ctrl yang sama dengan kedua pengukur.
+    tests/drone_sim.py  3 drone menulis tiap 1 s   → tulis gagal, detik gangguan tulis
+Waktu kejadian yang dilihat client (VIP pindah, web DOWN, primary baru) dibaca dari /api/status.php lewat VIP. Waktu
+persis perpindahan VRRP dibaca dari journal Keepalived di kedua LB; jam LB mengikuti ctrl (chrony, selisih 1–2 ms).
 
-Pengaman: sebelum tiap percobaan semua komponen harus sehat; hanya satu node per lapisan yang dimatikan; semua
-layanan selalu dinyalakan lagi di akhir (juga kalau skrip error / dihentikan).
+Pengaman: sebelum tiap percobaan semua komponen harus sehat; hanya satu node per lapisan yang dirusak; semua gangguan
+selalu dibatalkan di akhir (juga kalau skrip error / dihentikan).
 
-Keluaran: docs/hasil/fase7/<skenario>-r<putaran>-{baca,tulis}.csv, docs/hasil/fase7/matriks.json,
-dan docs/hasil/fase7-matriks.md.
+Keluaran di docs/hasil/: <folder>/<skenario>-r<putaran>-{baca,tulis}.csv, <folder>/matriks.json, <folder>-matriks.md.
+Folder bawaan `uji` tidak ikut git, jadi uji coba tidak menimpa hasil resmi. Tabelnya dibuat matriks_laporan.py.
 """
 import argparse
 import csv
 import json
+import random
 import re
+import shlex
 import signal
-import statistics
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from datetime import datetime
@@ -34,19 +40,19 @@ from pathlib import Path
 
 import yaml  # ikut terpasang bersama Ansible
 
+import matriks_laporan
+
 ROOT = Path(__file__).resolve().parent.parent          # /vagrant di ctrl
 INVENTORY = ROOT / 'ansible' / 'inventory' / 'hosts.ini'
 GROUP_VARS = ROOT / 'ansible' / 'inventory' / 'group_vars' / 'all' / 'main.yml'
-OUT_DIR = ROOT / 'docs' / 'hasil' / 'fase7'
-JSON_PATH = OUT_DIR / 'matriks.json'
-SCALEOUT_PATH = OUT_DIR / 'scaleout.json'
-MD_PATH = ROOT / 'docs' / 'hasil' / 'fase7-matriks.md'
+HASIL = ROOT / 'docs' / 'hasil'
 SSH_KEY = Path.home() / '.ssh' / 'id_ed25519'
 CONTROL_DIR = Path('/tmp/matriks-ssh')
 
-PRE = 5    # detik pengukur jalan sebelum aksi (garis dasar)
-HOLD = 5   # detik keadaan "rusak" dipertahankan setelah sistem pulih sendiri
-POST = 5   # detik pengukur tetap jalan setelah semua kembali normal
+PRE = 5     # detik pengukur jalan sebelum aksi (garis dasar)
+HOLD = 5    # detik keadaan "rusak" dipertahankan setelah sistem pulih sendiri
+POST = 5    # detik pengukur tetap jalan setelah semua kembali normal
+AMATI = 12  # detik pengamatan untuk proses yang crash lalu dinyalakan lagi otomatis
 
 
 def log(msg):
@@ -81,30 +87,66 @@ def read_inventory():
 
 # ---------------------------------------------------------------- aksi lewat SSH
 
-def ssh_args(ip):
+def ssh_args(ip, *opsi):
     return ['ssh', '-i', str(SSH_KEY), '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no',
             '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=5',
             '-o', 'ControlMaster=auto', '-o', 'ControlPersist=600', '-o', f'ControlPath={CONTROL_DIR}/%C',
-            f'vagrant@{ip}']
+            *opsi, f'vagrant@{ip}']
 
 
-def systemctl(ip, verb, unit, wait=True):
-    cmd = ssh_args(ip) + ['sudo', '-n', 'systemctl', verb, unit]
+def di_node(ip, skrip, wait=True):
+    """Jalankan potongan shell sebagai root di node. wait=False: kembalikan prosesnya, jangan ditunggu."""
+    cmd = ssh_args(ip) + ['sudo', '-n', 'sh', '-c', shlex.quote(skrip)]
     if wait:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=240, check=False)
     return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def aksi(ip, skrip):
+    """Seperti di_node, tetapi berhenti kalau perintahnya gagal: gangguan yang tidak terjadi = data palsu."""
+    r = di_node(ip, f'set -e; {skrip}')
+    if r.returncode:
+        raise RuntimeError(f'aksi di {ip} gagal (rc {r.returncode}): {skrip} -> {r.stderr.strip()[:300]}')
+
+
+def systemctl(ip, verb, unit, wait=True):
+    return di_node(ip, f'systemctl {verb} {unit}', wait)
+
+
 def warm_ssh(inv):
+    """Buka koneksi SSH ke semua node duluan, supaya waktu menyambung tidak ikut terhitung di hasil."""
     CONTROL_DIR.mkdir(mode=0o700, exist_ok=True)
     for h in inv['lbs'] + inv['webs'] + inv['dbs']:
         subprocess.run(ssh_args(inv['ip'][h]) + ['true'], timeout=30, check=True)
 
 
+# Gangguan "kasar" di LB. Yang tidak wajar diberi alasan, karena cara merusaknya menentukan apa yang diuji.
+#
+# HAProxy macet: prosesnya masih ada tetapi tidak menjawab (SIGSTOP = dibekukan, SIGCONT = dilanjutkan).
+BEKUKAN = 'pkill -STOP -x haproxy'
+CAIRKAN = 'pkill -CONT -x haproxy'
+# Keepalived = proses induk + anak (proses VRRP). Kalau induknya yang di-kill duluan, anaknya sempat mengirim advert
+# prioritas 0 ("saya mundur"). Crash tanpa pamit: bekukan induk, kill anak, baru kill induk.
+INDUK = 'i=$(systemctl show -p MainPID --value keepalived); a=$(pgrep -P "$i")'
+KILL_KEEPALIVED = f'{INDUK}; kill -STOP "$i"; kill -KILL $a; kill -KILL "$i"'
+KILL_VRRP = f'{INDUK}; kill -KILL $a'
+# Split brain: advert VRRP (protokol IP 112) dibuang dua arah di satu LB, lalu lintas lain tetap jalan. Satu tabel
+# nftables di jalur netdev: membuka blokir = menghapus tabel, jadi dua arah pulih pada saat yang sama, seperti kabel
+# yang tersambung lagi. Siapa yang terdengar duluan tetap acak.
+TABEL = 'netdev matriks_vrrp'
+SAMBUNG = f'nft delete table {TABEL}'
+
+
+def putus(peer):
+    return (f"d=$(ip -o route get {peer} | sed 's/.* dev \\([^ ]*\\).*/\\1/'); echo \"table {TABEL} {{ "
+            'chain masuk { type filter hook ingress device $d priority 0; ip protocol 112 drop; }; '
+            'chain keluar { type filter hook egress device $d priority 0; ip protocol 112 drop; }; }" | nft -f -')
+
+
 def restore_all(inv):
-    """Nyalakan semua layanan yang mungkin dimatikan matriks (no-op kalau sudah jalan)."""
-    procs = [systemctl(inv['ip'][h], 'start', u, wait=False)
-             for h in inv['lbs'] for u in ('haproxy', 'keepalived')]
+    """Batalkan semua gangguan dan nyalakan semua layanan (tidak mengubah apa pun kalau memang sudah normal)."""
+    procs = [di_node(inv['ip'][h], f'{SAMBUNG}; {CAIRKAN}; systemctl start haproxy keepalived', wait=False)
+             for h in inv['lbs']]
     procs += [systemctl(inv['ip'][h], 'start', 'apache2', wait=False) for h in inv['webs']]
     procs += [systemctl(inv['ip'][h], 'start', 'mysql', wait=False) for h in inv['dbs']]
     for p in procs:
@@ -170,22 +212,68 @@ def watch(inv, conds, timeout, what):
     raise TimeoutError(f'{what}: belum terpenuhi setelah {timeout} s ({sorted(set(conds) - set(seen))})')
 
 
+def tunggu(syarat, batas, apa):
+    """Tunggu sampai syarat() benar; kembalikan waktunya."""
+    end = time.time() + batas
+    while time.time() < end:
+        if syarat():
+            return time.time()
+        time.sleep(0.1)
+    raise TimeoutError(f'{apa}: belum terjadi setelah {batas} s')
+
+
+def pemegang_vip(inv):
+    """LB yang alamat VIP-nya terpasang di kartu jaringan (dilihat langsung di node, bukan lewat VIP)."""
+    return [h for h in inv['lbs'] if di_node(inv['ip'][h], f"ip -4 -o addr show to {inv['vip']}").stdout.strip()]
+
+
 def wait_healthy(inv, timeout=240):
     t0 = time.time()
     while time.time() - t0 < timeout:
-        if healthy(status(inv), inv):
+        if healthy(status(inv), inv) and pemegang_vip(inv) == inv['lbs'][:1]:
             return
         time.sleep(1)
-    raise TimeoutError('lab tidak sehat (VIP di LB utama, semua web UP, semua DB ONLINE) setelah 240 s')
+    raise TimeoutError(f'lab tidak sehat (VIP hanya di LB utama, semua web UP, semua DB ONLINE) setelah {timeout} s')
+
+
+# ---------------------------------------------------------------- journal Keepalived
+
+POLA_JURNAL = re.compile(r'Entering \w+ STATE|effective priority|quorum|now returning|priority|Main process|died|'
+                         r'respawn', re.IGNORECASE)
+
+
+def jurnal(inv, sejak, sampai):
+    """Kejadian VRRP di kedua LB: [(waktu, lb, pesan)], urut waktu."""
+    hasil = []
+    for lb in inv['lbs']:
+        r = di_node(inv['ip'][lb], f'journalctl -u keepalived -o short-unix --no-pager --since=@{int(sejak)}')
+        for baris in r.stdout.splitlines():
+            m = re.match(r'(\d+\.\d+) \S+ [^:]+: (.*)', baris)
+            if m and sejak <= float(m[1]) <= sampai and POLA_JURNAL.search(m[2]):
+                hasil.append((float(m[1]), lb, m[2]))
+    return sorted(hasil)
+
+
+def waktu_vrrp(kejadian, inv, t_a, t_r):
+    """Detik sejak aksi: LB utama melepas VIP dan LB cadangan jadi MASTER; sejak pemulihan: LB utama MASTER lagi."""
+    utama, cadangan = inv['lbs'][:2]
+
+    def selisih(lb, keadaan, sejak, sampai=float('inf')):
+        return next((t - sejak for t, h, p in kejadian
+                     if h == lb and sejak <= t < sampai and re.search(f'Entering {keadaan} STATE', p)), None)
+    w = {'lb1_lepas_s': selisih(utama, '(?:FAULT|BACKUP)', t_a, t_r or float('inf')),
+         'lb2_master_s': selisih(cadangan, 'MASTER', t_a, t_r or float('inf')),
+         'lb1_master_s': selisih(utama, 'MASTER', t_r or t_a)}
+    return {k: v for k, v in w.items() if v is not None}
 
 
 # ---------------------------------------------------------------- pengukur
 
 class Pengukur:
-    def __init__(self, inv, label):
-        OUT_DIR.mkdir(parents=True, exist_ok=True)
-        self.baca = OUT_DIR / f'{label}-baca.csv'
-        self.tulis = OUT_DIR / f'{label}-tulis.csv'
+    def __init__(self, inv, out, label):
+        out.mkdir(parents=True, exist_ok=True)
+        self.baca = out / f'{label}-baca.csv'
+        self.tulis = out / f'{label}-tulis.csv'
         vip = inv['vip']
         self.procs = [
             subprocess.Popen([sys.executable, str(ROOT / 'tests' / 'probe.py'), '--quiet',
@@ -275,32 +363,101 @@ def sk_web(inv, args):
     web = inv['webs'][1] if len(inv['webs']) > 1 else inv['webs'][0]
     ip = inv['ip'][web]
     t_a = time.time()
-    systemctl(ip, 'stop', 'apache2')
+    aksi(ip, 'systemctl stop apache2')
     seen, _ = watch(inv, {'down': lambda s: all(lb['backends'][web].split()[0] == 'DOWN'
                                                  for lb in s['lbs'] if lb.get('haproxy'))}, 60, f'{web} DOWN')
     time.sleep(HOLD)
     t_r = time.time()
-    systemctl(ip, 'start', 'apache2')
+    aksi(ip, 'systemctl start apache2')
     back, _ = watch(inv, {'up': lambda s: all(lb['backends'][web] == 'UP' for lb in s['lbs'])}, 60, f'{web} UP')
     return {'aksi': f'systemctl stop apache2 di {web}', 'target': web, 't_aksi': t_a, 't_pulih': t_r,
             'waktu': {'web_down_s': seen['down'] - t_a, 'web_up_s': back['up'] - t_r}}
 
 
-def sk_lb(unit):
+def tunggu_pindah(inv, lb, batas=60):
+    """Tunggu sampai client dilayani LB ini (dan HAProxy di kedua LB menjawab, kalau itu LB utama)."""
+    utama = lb == inv['lbs'][0]
+    seen, _ = watch(inv, {'vip': lambda s: s.get('via_lb') == lb
+                          and (not utama or all(x.get('haproxy') for x in s['lbs']))}, batas, f'client dilayani {lb}')
+    return seen['vip']
+
+
+def sk_lb(teks, rusak, pulih):
+    """Rusak LB utama, tunggu client dilayani LB cadangan, pulihkan, tunggu client kembali ke LB utama."""
     def run(inv, args):
-        holder, other = inv['lbs'][0], inv['lbs'][1]
+        holder, other = inv['lbs'][:2]
         ip = inv['ip'][holder]
         t_a = time.time()
-        systemctl(ip, 'stop', unit)
-        seen, _ = watch(inv, {'vip': lambda s: s.get('via_lb') == other}, 60, f'VIP pindah ke {other}')
+        aksi(ip, rusak)
+        t_pindah = tunggu_pindah(inv, other)
+        pemegang = pemegang_vip(inv)
         time.sleep(HOLD)
         t_r = time.time()
-        systemctl(ip, 'start', unit)
-        back, _ = watch(inv, {'vip': lambda s: s.get('via_lb') == holder
-                              and all(lb.get('haproxy') for lb in s['lbs'])}, 60, f'VIP kembali ke {holder}')
-        return {'aksi': f'systemctl stop {unit} di {holder}', 'target': holder, 't_aksi': t_a, 't_pulih': t_r,
-                'waktu': {'vip_pindah_s': seen['vip'] - t_a, 'vip_kembali_s': back['vip'] - t_r}}
+        aksi(ip, pulih)
+        t_kembali = tunggu_pindah(inv, holder)
+        return {'aksi': f'{teks} di {holder}', 'target': holder, 'pemegang_vip': pemegang, 't_aksi': t_a,
+                't_pulih': t_r, 'waktu': {'vip_pindah_s': t_pindah - t_a, 'vip_kembali_s': t_kembali - t_r}}
     return run
+
+
+def sk_sembuh_sendiri(teks, rusak):
+    """Proses di LB utama crash lalu dinyalakan lagi otomatis: tidak ada langkah pemulihan, cukup diamati."""
+    def run(inv, args):
+        holder = inv['lbs'][0]
+        t_a = time.time()
+        aksi(inv['ip'][holder], rusak)
+        time.sleep(AMATI)
+        return {'aksi': f'{teks} di {holder}', 'target': holder, 't_aksi': t_a, 't_pulih': None, 'waktu': {}}
+    return run
+
+
+def sk_split(inv, args):
+    holder, other = inv['lbs'][:2]
+    ip = inv['ip'][other]
+    t_a = time.time()
+    aksi(ip, putus(inv['ip'][holder]))
+    t_dua = tunggu(lambda: len(pemegang_vip(inv)) == 2, 15, 'dua LB memegang VIP')
+    time.sleep(HOLD + random.random())  # acak: saat tersambung lagi, advert LB mana pun bisa sampai duluan
+    t_r = time.time()
+    aksi(ip, SAMBUNG)
+    t_kembali = tunggu_pindah(inv, holder, 120)
+    tunggu(lambda: pemegang_vip(inv) == [holder], 15, f'VIP hanya di {holder}')
+    return {'aksi': f'advert VRRP diblokir dua arah di {other}', 'target': other, 'pemegang_vip': [holder, other],
+            't_aksi': t_a, 't_pulih': t_r, 'waktu': {'dua_master_s': t_dua - t_a, 'vip_kembali_s': t_kembali - t_r}}
+
+
+def minta_laptop(perintah, vm):
+    """Permintaan ke tests/lb_mati_listrik.sh, yang membaca output skrip ini di laptop. Jamnya ikut dikirim supaya
+    permintaan yang terlambat dibaca tidak dijalankan."""
+    print(f'[LAPTOP] {perintah} {vm} {int(time.time())}', flush=True)
+
+
+def sk_listrik(inv, args):
+    """VM LB utama mati mendadak. Saat matinya = balasan ping terakhir (ping tiap 0,1 s)."""
+    holder, other = inv['lbs'][:2]
+    ip = inv['ip'][holder]
+    with tempfile.NamedTemporaryFile('w+') as fh:
+        ping = subprocess.Popen(['ping', '-n', '-D', '-i', '0.1', ip], stdout=fh, stderr=subprocess.DEVNULL)
+
+        def balasan_terakhir():
+            waktu = re.findall(r'^\[(\d+\.\d+)\] \d+ bytes from', Path(fh.name).read_text(encoding='utf-8'), re.M)
+            return float(waktu[-1]) if waktu else time.time()
+        try:
+            minta_laptop('poweroff', holder)
+            tunggu(lambda: time.time() - balasan_terakhir() > 1, 30, f'{holder} mati')
+            t_a = balasan_terakhir()
+        finally:
+            ping.kill()
+            ping.wait()
+    # Koneksi SSH lama ke VM yang mati akan menggantung; tutup supaya sambungan berikutnya dibuat baru.
+    subprocess.run(ssh_args(ip, '-O', 'exit'), capture_output=True, timeout=30, check=False)
+    t_pindah = tunggu_pindah(inv, other)
+    time.sleep(HOLD)
+    t_r = time.time()
+    minta_laptop('startvm', holder)
+    t_kembali = tunggu_pindah(inv, holder, 300)
+    return {'aksi': f'VBoxManage controlvm poweroff VM {holder}', 'target': holder, 't_aksi': t_a, 't_pulih': t_r,
+            'waktu': {'vip_pindah_s': t_pindah - t_a, 'vip_kembali_s': t_kembali - t_r}}
 
 
 def sk_db(inv, args):
@@ -325,7 +482,7 @@ def sk_db(inv, args):
 
 
 def sk_gabungan(inv, args):
-    holder, other = inv['lbs'][0], inv['lbs'][1]
+    holder, other = inv['lbs'][:2]
     s = fresh_status(inv)
     old = s['db']['primary']
     t_a = time.time()
@@ -355,30 +512,39 @@ def sk_gabungan(inv, args):
                       'rejoin_s': back['online'] - t_r}}
 
 
-SKENARIO = {
+SKENARIO = {  # urutan jalan di tiap putaran; judul untuk tabel ada di matriks_laporan.py
     'normal': sk_normal,
     'web': sk_web,
-    'lb-keepalived': sk_lb('keepalived'),
-    'lb-haproxy': sk_lb('haproxy'),
+    'lb-keepalived': sk_lb('systemctl stop keepalived', 'systemctl stop keepalived', 'systemctl start keepalived'),
+    'lb-haproxy': sk_lb('systemctl stop haproxy', 'systemctl stop haproxy', 'systemctl start haproxy'),
+    'lb-haproxy-crash': sk_sembuh_sendiri('kill -9 haproxy (systemd menyalakannya lagi)', 'pkill -KILL -x haproxy'),
+    'lb-macet': sk_lb('kill -STOP haproxy (dibekukan)', BEKUKAN, CAIRKAN),
+    'lb-crash': sk_lb('kill -9 keepalived tanpa pamit', KILL_KEEPALIVED, 'systemctl start keepalived'),
+    'lb-vrrp-crash': sk_sembuh_sendiri('kill -9 proses VRRP (dinyalakan lagi oleh induknya)', KILL_VRRP),
+    'split-brain': sk_split,
     'db-primary': sk_db,
     'gabungan': sk_gabungan,
+    'lb-listrik': sk_listrik,
 }
-BERULANG = ['web', 'lb-keepalived', 'lb-haproxy', 'db-primary', 'gabungan']
+BUTUH_LAPTOP = {'lb-listrik'}  # tidak ikut kalau --only tidak diisi
 
 
-def load_json():
-    return json.loads(JSON_PATH.read_text(encoding='utf-8')) if JSON_PATH.exists() else {}
+def load_json(out):
+    path = out / 'matriks.json'
+    return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
 
 
-def save_json(data):
-    JSON_PATH.write_text(json.dumps(data, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
+def save_json(out, data):
+    text = json.dumps(data, indent=1, ensure_ascii=False)
+    (out / 'matriks.json').write_text(text + '\n', encoding='utf-8')
 
 
-def run_trial(inv, args, name, rnd):
+def run_trial(inv, args, out, name, rnd):
     label = f'{name}-r{rnd}'
     log(f'== {label}: menunggu lab sehat')
+    warm_ssh(inv)
     wait_healthy(inv)
-    m = Pengukur(inv, label)
+    m = Pengukur(inv, out, label)
     t_start = time.time()
     try:
         time.sleep(PRE)
@@ -386,16 +552,22 @@ def run_trial(inv, args, name, rnd):
         time.sleep(POST)
     finally:
         m.stop()
+    t_a, t_r = res['t_aksi'], res.get('t_pulih')
+    kejadian = jurnal(inv, t_a, time.time()) if t_a else []
+    res['waktu'].update(waktu_vrrp(kejadian, inv, t_a, t_r))
     ref = tod(t_start)
     baca = read_baca(m.baca, ref)
     tulis_rows, tulis_rounds = read_tulis(m.tulis, ref)
     hasil = {
         'skenario': name, 'putaran': rnd, 'mulai': datetime.fromtimestamp(t_start).isoformat(timespec='seconds'),
         'aksi': res['aksi'], 'target': res.get('target'), 'primary_baru': res.get('primary_baru'),
+        'pemegang_vip': res.get('pemegang_vip'),
         'waktu': {k: round(v, 2) for k, v in res['waktu'].items()},
-        'baca': summarize(baca, res.get('t_pulih')),
-        'tulis': summarize(tulis_rows, res.get('t_pulih'), tulis_rounds),
+        'baca': summarize(baca, t_r),
+        'tulis': summarize(tulis_rows, t_r, tulis_rounds),
         'per_web': {}, 'per_lb': {}, 'per_db': {},
+        't_pulih': round(t_r - t_a, 2) if t_r else None,
+        'jurnal': [f'{t - t_a:+.2f} {lb}: {pesan}' for t, lb, pesan in kejadian],  # detik sejak aksi
         'csv': [m.baca.name, m.tulis.name],
     }
     for t, ok, (server, lb) in baca:
@@ -406,190 +578,21 @@ def run_trial(inv, args, name, rnd):
         if ok:
             hasil['per_db'][node] = hasil['per_db'].get(node, 0) + 1
     b, w = hasil['baca'], hasil['tulis']
-    log(f"   {res['aksi']}: waktu {hasil['waktu']} | baca gagal {b['gagal']['gagal']}/{b['gagal']['total']} "
-        f"({b['gagal']['gangguan_s']} s) | tulis gagal {w['gagal']['gagal']}/{w['gagal']['total']}")
+    log(f"   {res['aksi']}: waktu {hasil['waktu']} | saat rusak: baca gagal {b['gagal']['gagal']}/{b['gagal']['total']} "
+        f"({b['gagal']['gangguan_s']} s), tulis gagal {w['gagal']['gagal']}/{w['gagal']['total']} | saat pulih: baca "
+        f"gagal {b['pulih']['gagal']}/{b['pulih']['total']} ({b['pulih']['gangguan_s']} s), tulis gagal "
+        f"{w['pulih']['gagal']}/{w['pulih']['total']}")
     return label, hasil
-
-
-# ---------------------------------------------------------------- laporan
-
-def fmt(v, d=2):
-    return '–' if v is None else f'{v:.{d}f}'.replace('.', ',')
-
-
-def agg(values, d=2):
-    values = [v for v in values if v is not None]
-    if not values:
-        return '–'
-    if len(values) == 1:
-        return fmt(values[0], d)
-    return f'{fmt(statistics.mean(values), d)} ({fmt(min(values), d)}–{fmt(max(values), d)})'
-
-
-def write_report(data):
-    trials = sorted(data.values(), key=lambda r: (r['mulai']))
-    by = {}
-    for r in trials:
-        by.setdefault(r['skenario'], []).append(r)
-    scale = json.loads(SCALEOUT_PATH.read_text(encoding='utf-8')) if SCALEOUT_PATH.exists() else {}
-    n_rounds = max((len(v) for k, v in by.items() if k != 'normal'), default=0)
-
-    def col(name, path):
-        out = []
-        for r in by.get(name, []):
-            v = r
-            for p in path:
-                v = v.get(p) if isinstance(v, dict) else None
-            out.append(v)
-        return out
-
-    def read_row(name, phase):
-        g = col(name, ['baca', phase, 'gagal'])
-        tot = col(name, ['baca', phase, 'total'])
-        s = col(name, ['baca', phase, 'gangguan_s'])
-        if not g:
-            return '–', '–'
-        return f"{sum(g)} / {sum(tot)}", agg(s)
-
-    def write_row(name, phase):
-        g = col(name, ['tulis', phase, 'gagal'])
-        tot = col(name, ['tulis', phase, 'total'])
-        if not g:
-            return '–'
-        return f"{sum(g)} / {sum(tot)}"
-
-    rows = []
-
-    def add(no, judul, harapan, name, phase, waktu, hasil_fn):
-        """waktu: daftar (label, kunci di r['waktu'])."""
-        if name not in by:
-            rows.append(f'| {no} | {judul} | {harapan} | belum diukur | – | – | – | – |')
-            return
-        rg, rs = read_row(name, phase)
-        w = ' · '.join(f"{label} {agg(col(name, ['waktu', key]))}" for label, key in waktu) or '–'
-        rows.append(f"| {no} | {judul} | {harapan} | {hasil_fn(by[name])} | {rg} | {rs} | {write_row(name, phase)} | "
-                    f"{w} |")
-
-    lb_main, lb_backup = 'lb1', 'lb2'
-    if by.get('lb-keepalived'):
-        lb_main = by['lb-keepalived'][0]['target']
-
-    def dist(rs):
-        r = rs[-1]
-        return 'round robin ' + ' / '.join(f'{k}={v}' for k, v in sorted(r['per_web'].items()))
-
-    def primaries(rs):
-        return ', '.join(f"{r['target']}→{r['primary_baru']}" for r in rs)
-
-    add(1, 'Normal', 'round robin 3 web', 'normal', 'gagal', [], dist)
-    add(2, 'web2 mati', 'tetap 200, web2 DOWN', 'web', 'gagal',
-        [('DOWN di HAProxy', 'web_down_s'), ('UP lagi setelah start', 'web_up_s')],
-        lambda rs: f'web2 DOWN di kedua LB, layanan tetap jalan ({len(rs)}/{len(rs)})')
-    add(3, 'Keepalived lb1 mati', 'VIP pindah ke lb2', 'lb-keepalived', 'gagal', [('VIP pindah', 'vip_pindah_s')],
-        lambda rs: f'VIP pindah ke {lb_backup} ({len(rs)}/{len(rs)})')
-    add(4, 'HAProxy lb1 mati', 'VIP pindah ke lb2', 'lb-haproxy', 'gagal', [('VIP pindah', 'vip_pindah_s')],
-        lambda rs: f'VIP pindah ke {lb_backup} ({len(rs)}/{len(rs)})')
-    add('5a', 'lb1 pulih (Keepalived)', 'VIP kembali ke lb1', 'lb-keepalived', 'pulih',
-        [('VIP kembali', 'vip_kembali_s')], lambda rs: f'VIP kembali ke {lb_main} ({len(rs)}/{len(rs)})')
-    add('5b', 'lb1 pulih (HAProxy)', 'VIP kembali ke lb1', 'lb-haproxy', 'pulih',
-        [('VIP kembali', 'vip_kembali_s')], lambda rs: f'VIP kembali ke {lb_main} ({len(rs)}/{len(rs)})')
-    add(6, 'Primary DB mati', 'primary baru, tulis lanjut', 'db-primary', 'gagal',
-        [('primary baru', 'primary_baru_s'), ('mysqld selesai berhenti', 'shutdown_s')],
-        lambda rs: 'primary baru: ' + primaries(rs))
-    add(7, 'DB lama pulih', 'rejoin sebagai secondary', 'db-primary', 'pulih', [('ONLINE lagi', 'rejoin_s')],
-        lambda rs: f'rejoin sebagai SECONDARY ({len(rs)}/{len(rs)})')
-    for no, key, judul, harapan in ((8, 'web4', 'Tambah web4', 'masuk backend 2 LB'),
-                                    (9, 'db4', 'Tambah db4', '4 ONLINE, data sinkron')):
-        sc = scale.get(key)
-        if sc:
-            rows.append(f"| {no} | {judul} | {harapan} | {sc['hasil']} | {sc.get('baca_gagal', '–')} | "
-                        f"{fmt(sc.get('gangguan_s'))} | {sc.get('tulis_gagal', '–')} | "
-                        f"vagrant up {fmt(sc['vagrant_up_s'], 0)} + site.yml {fmt(sc['site_yml_s'], 0)} |")
-        else:
-            rows.append(f'| {no} | {judul} | {harapan} | belum diukur | – | – | – | – |')
-    add(10, 'lb1 + primary DB mati bersamaan', 'layanan tetap jalan', 'gabungan', 'gagal',
-        [('VIP pindah', 'vip_pindah_s'), ('ONLINE lagi', 'rejoin_s')],
-        lambda rs: f'VIP pindah ke {lb_backup} + primary baru ({primaries(rs)}), layanan tetap jalan')
-
-    detail = []
-    for r in trials:
-        w = ', '.join(f"{k} {fmt(v)}" for k, v in r['waktu'].items()) or '–'
-        b, t = r['baca'], r['tulis']
-        detail.append(f"| {r['skenario']} | {r['putaran']} | {r['mulai'][11:]} | {r['aksi']} | {w} | "
-                      f"{b['gagal']['gagal']}/{b['gagal']['total']} ({fmt(b['gagal']['gangguan_s'])} s) | "
-                      f"{b['pulih']['gagal']}/{b['pulih']['total']} ({fmt(b['pulih']['gangguan_s'])} s) | "
-                      f"{t['gagal']['gagal']}/{t['gagal']['total']} | {t['pulih']['gagal']}/{t['pulih']['total']} |")
-
-    tanggal = trials[0]['mulai'][:10] if trials else datetime.now().date().isoformat()
-    md = f"""# Fase 7 — Matriks skenario di kondisi akhir
-
-> Dibuat otomatis oleh `tests/matriks.py` (dijalankan di ctrl). Jangan diedit tangan: jalankan
-> `./scripts/ctrl.sh python3 /vagrant/tests/matriks.py --laporan`. Data mentah: `fase7/matriks.json`, CSV per
-> percobaan di `fase7/`.
-
-Tanggal {tanggal}. Skenario gangguan diulang {n_rounds}× (angka = rata-rata (min–maks); kolom "gagal" = jumlah
-dari semua putaran). Selama tiap percobaan, dari ctrl:
-
-- **baca**: `tests/probe.py`, GET `/whoami.php` lewat VIP tiap 0,2 s (timeout 1 s). Halaman ini tidak menyentuh
-  database, jadi "baca" mengukur jalur client → VIP → HAProxy → web;
-- **tulis**: `tests/drone_sim.py`, 3 drone POST telemetry lewat VIP tiap 1 s (timeout 2 s). Mengukur jalur penuh
-  sampai primary database (web → MySQL Router → primary);
-- **waktu kejadian**: `/api/status.php` lewat VIP dipantau tiap ±0,3 s (LB pemegang VIP, status backend HAProxy,
-  primary, anggota cluster). Semua memakai jam ctrl yang sama.
-
-"Detik gangguan" = jumlah jendela dari request gagal pertama sampai request berhasil berikutnya (definisi yang
-sama dengan `probe.py`). Baris "pulih" (5a, 5b, 7) dihitung sejak perintah `systemctl start`.
-
-## Matriks
-
-| # | Skenario | Harapan | Hasil | Baca gagal | Detik gangguan baca | Tulis gagal | Waktu (s) |
-|---|---|---|---|---|---|---|---|
-""" + '\n'.join(rows) + """
-
-### Cara membaca
-
-- **1 request baca gagal ≈ 1,00 s gangguan.** Probe menunggu jawaban maksimal 1 s (timeout); satu request yang
-  gagal membuat jendela gangguan ±1 s sampai request berikutnya berhasil. Gangguan sebenarnya ≤ 1 s.
-- **HAProxy lb1 mati (4) lebih lama daripada Keepalived lb1 mati (3).** Keepalived yang dihentikan dengan
-  `systemctl stop` sempat mengirim advert VRRP berprioritas 0 ("saya mundur"), jadi lb2 langsung mengambil VIP
-  (±1 s). Kalau VM lb1 mati mendadak (listrik/kernel), pesan itu tidak terkirim dan lb2 baru mengambil alih setelah
-  3 advert hilang (3 × `advert_int 1` + skew ≈ 3,6 s; tidak diuji di matriks). Kalau hanya HAProxy yang mati,
-  Keepalived lb1 masih hidup dan tetap mengirim advert, jadi ada dua tahap: (1) skrip pemeriksa (`interval 2`,
-  `fall 2`) butuh 2 kali gagal berturut-turut sebelum prioritas lb1 turun 150 → 90 (2–4 s); (2) lb2 mengabaikan
-  advert berprioritas 90 itu dan baru menjadi MASTER ±3,6 s (3 × `advert_int` + skew) setelah advert berprioritas
-  150 terakhir. Journal lb2:
-  "received lower priority (90) advert from 192.168.10.11 - discarding" tiga kali, lalu "Entering MASTER STATE".
-  Selama ±5,6 s itu VIP masih di lb1 yang HAProxy-nya mati, sehingga request ditolak.
-- **Tulis gagal saat primary mati (6, 10)**: request yang sampai di primary lama pada detik yang sama ia berhenti.
-  Ada tiga bentuk di CSV: koneksi diputus ("MySQL server has gone away"), commit ditolak karena node sudah keluar
-  dari grup ("Error on observer ... before_commit"), dan timeout 2 s di sisi drone. Yang timeout adalah transaksi
-  yang sedang menunggu sertifikasi saat node keluar dari grup: di server ia tertahan ±50 s lalu di-rollback (log
-  error primary lama: "some transactions were unable to be certified and will now rollback"). Itulah sebabnya
-  "mysqld selesai berhenti" ±60 s. Grup sendiri sudah memilih primary baru ±0,6 s setelah perintah stop, dan
-  tulisan berikutnya langsung ke primary baru. Transaksi yang gagal tidak tersimpan setengah (di-rollback); drone
-  sungguhan cukup mengirim ulang.
-- **Skenario 10**: status cluster dibaca lewat VIP, jadi selama VIP berpindah status tidak terbaca. Waktu primary
-  baru di skenario ini tidak bisa diukur terpisah (pada skenario 6 sendiri: ±0,65 s).
-
-## Semua percobaan
-
-| Skenario | Putaran | Mulai | Aksi | Waktu kejadian (s) | Baca gagal saat rusak | Baca gagal saat pulih | Tulis gagal saat rusak | Tulis gagal saat pulih |
-|---|---|---|---|---|---|---|---|---|
-""" + '\n'.join(detail) + '\n'
-    if scale.get('catatan'):
-        md += '\n## Catatan scale-out (8, 9)\n\n' + scale['catatan'] + '\n'
-    MD_PATH.write_text(md, encoding='utf-8')
-    log(f'Tabel ditulis: {MD_PATH.relative_to(ROOT)}')
 
 
 # ---------------------------------------------------------------- amati (scale-out dari Windows)
 
-def amati(inv, label):
-    stop_file = OUT_DIR / f'STOP-{label}'
+def amati(inv, out, label):
+    m = Pengukur(inv, out, label)
+    stop_file = out / f'STOP-{label}'
     stop_file.unlink(missing_ok=True)
-    m = Pengukur(inv, label)
     t_start = time.time()
-    log(f'Mengukur {label}. Buat file docs/hasil/fase7/STOP-{label} untuk berhenti.')
+    log(f'Mengukur {label}. Buat file {stop_file.relative_to(ROOT)} untuk berhenti.')
     try:
         while not stop_file.exists():
             time.sleep(1)
@@ -609,11 +612,18 @@ def amati(inv, label):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--rounds', type=int, default=3, help='putaran tiap skenario gangguan (default 3)')
+    ap.add_argument('--mulai', type=int, default=1, help='putaran pertama, untuk melanjutkan (default 1)')
     ap.add_argument('--only', help='skenario dipisah koma: ' + ','.join(SKENARIO))
     ap.add_argument('--normal', type=int, default=60, help='lama skenario normal, detik (default 60)')
+    ap.add_argument('--folder', default='uji', help='folder keluaran di docs/hasil (default uji, tidak ikut git)')
     ap.add_argument('--laporan', action='store_true', help='hanya tulis ulang tabel dari matriks.json')
     ap.add_argument('--amati', metavar='LABEL', help='ukur baca/tulis sampai file STOP-LABEL dibuat')
     args = ap.parse_args()
+    if not re.fullmatch(r'[a-z0-9-]+(/[a-z0-9-]+)?', args.folder):
+        ap.error('--folder: huruf kecil, angka, dan tanda hubung saja, paling banyak satu subfolder')
+    if args.folder == 'fase7':
+        ap.error('hasil Fase 7 sudah final (dibuat matriks.py versi Fase 7). Pakai --folder lain')
+    out = HASIL / args.folder
 
     # Sesi SSH ke ctrl putus (SIGHUP) / kill biasa: perlakukan seperti Ctrl+C supaya layanan tetap dipulihkan.
     def interrupted(signum, _frame):
@@ -621,36 +631,40 @@ def main():
     signal.signal(signal.SIGHUP, interrupted)
     signal.signal(signal.SIGTERM, interrupted)
 
-    inv = read_inventory()
+    def tulis_laporan(data):
+        if '/' not in args.folder:  # subfolder (mis. fase9/sebelum) dibaca laporan folder induknya
+            log(f'Tabel ditulis: {matriks_laporan.tulis(HASIL, args.folder, data).relative_to(ROOT)}')
+
     if args.laporan:
-        write_report(load_json())
+        tulis_laporan(load_json(out))
         return 0
+    inv = read_inventory()
     if args.amati:
-        amati(inv, args.amati)
+        amati(inv, out, args.amati)
         return 0
 
-    names = args.only.split(',') if args.only else list(SKENARIO)
+    names = args.only.split(',') if args.only else [n for n in SKENARIO if n not in BUTUH_LAPTOP]
     unknown = set(names) - set(SKENARIO)
     if unknown:
         ap.error(f'skenario tidak dikenal: {", ".join(sorted(unknown))}')
     plan = [(n, 1) for n in names if n == 'normal']
-    plan += [(n, r) for r in range(1, args.rounds + 1) for n in BERULANG if n in names]
+    plan += [(n, r) for r in range(args.mulai, args.rounds + 1) for n in SKENARIO if n in names and n != 'normal']
 
     warm_ssh(inv)
-    data = load_json()
+    data = load_json(out)
     log(f"{len(plan)} percobaan: {', '.join(f'{n}-r{r}' for n, r in plan)}")
     try:
         for name, rnd in plan:
-            label, hasil = run_trial(inv, args, name, rnd)
+            label, hasil = run_trial(inv, args, out, name, rnd)
             data[label] = hasil
-            save_json(data)
+            save_json(out, data)
     except BaseException as err:  # termasuk Ctrl+C: tetap pulihkan semua layanan
         log(f'BERHENTI: {type(err).__name__}: {err}')
         raise
     finally:
         log('Memastikan semua layanan menyala lagi ...')
         restore_all(inv)
-        write_report(data)
+        tulis_laporan(data)
     log('Selesai.')
     return 0
 

@@ -13,14 +13,16 @@ ditambah lewat inventory + 1 perintah.
 
 ## Status kode
 
-Fase 1–8 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
+Fase 1–9 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
 dari nol dengan satu `site.yml` tanpa error (±14 menit), dan web4/db4 bisa ditambah/dikeluarkan dengan satu
 perintah. Fase 6 (edge mesh, opsional) memakai VM `edge` terpisah (`autostart: false`). Fase 7: matriks 10 skenario
 sudah diukur (`docs/hasil/fase7-matriks.md`); laporan Word dan video demo selesai (disimpan lokal, tidak di-push).
 Fase 8 (fondasi): `start.sh`/`stop.sh`, jam chrony, halt tanpa paksa mati, versi terkunci, `lint.sh` + CI
-(`docs/hasil/fase8-fondasi.md`). Fase 9–16 = pengembangan lanjutan di `docs/ROADMAP.md` (failover LB, tulis tanpa
-hilang, backup, keamanan, dashboard, monitoring). Tiap fase yang selesai juga ditulis ke laporan pengembangan
-`docs/laporan/Laporan_Pengembangan_HA_GCS.docx` (lokal, tidak di-push; generator di `E:\dev-cache\laporan`).
+(`docs/hasil/fase8-fondasi.md`). Fase 9 (failover LB): HAProxy mati → VIP pindah ±1,15 s, plus uji crash, macet, mati
+listrik, split brain (`docs/hasil/fase9-failover-lb.md`). Fase 10–16 = pengembangan lanjutan di `docs/ROADMAP.md`
+(tulis tanpa hilang, backup, keamanan, dashboard, monitoring). Tiap fase yang selesai juga ditulis ke laporan
+pengembangan `docs/laporan/Laporan_Pengembangan_HA_GCS.docx` (lokal, tidak di-push; generator di
+`E:\dev-cache\laporan`).
 Tugas utama: jalankan per fase sesuai `docs/ROADMAP.md`, temukan error, perbaiki di role, verifikasi.
 
 Roadmap, checklist, dan "Cek lulus" tiap fase ada di `docs/ROADMAP.md`. Sebelum membuat rencana,
@@ -88,7 +90,8 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
     app/                               # PHP: index (dashboard) + assets/ (JS/CSS, Leaflet), health, whoami,
                                        # api/telemetry, api/status (JSON untuk dashboard), db.php
     tests/                             # lb_distribution.sh, probe.py, drone_sim.py, bench.sh,
-                                       # matriks.py (Fase 7: semua skenario 3x, jalan di ctrl),
+                                       # matriks.py (semua skenario 3x, jalan di ctrl) + matriks_laporan.py (tabelnya),
+                                       # lb_mati_listrik.sh (dari laptop: VM lb1 mati mendadak, memakai matriks.py),
                                        # jam.sh (selisih jam tiap node terhadap ctrl, clockdiff)
     edge-mesh/                         # Fase 6: skrip manual untuk mesh perangkat fisik
     docs/                              # ROADMAP.md, catatan-analisis.md, topologi.svg, hasil/
@@ -114,9 +117,10 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   (di laptop ini `python` = alias Microsoft Store; pakai `py -X utf8 ...`. `probe.py --duration N` berhenti sendiri,
   cocok untuk dijalankan di background)
 - Benchmark (di ctrl): `./scripts/ctrl.sh bash /vagrant/tests/bench.sh <label>`
-- Matriks Fase 7 (di ctrl, ±15 menit, tutup tab dashboard dulu): `./scripts/ctrl.sh python3 /vagrant/tests/matriks.py`
-  (`--only web,db-primary`, `--rounds N`); tabel ditulis ulang dari JSON dengan `--laporan`. Hasil:
-  `docs/hasil/fase7-matriks.md`, data mentah `docs/hasil/fase7/`
+- Matriks skenario (di ctrl, ±20 menit, tutup tab dashboard dulu): `./scripts/ctrl.sh python3 /vagrant/tests/matriks.py`
+  (`--only web,db-primary`, `--rounds N`). Hasil masuk `docs/hasil/uji-matriks.md` + `docs/hasil/uji/` (tidak ikut git);
+  hasil resmi satu fase pakai `--folder faseN`. Tabel ditulis ulang dari JSON dengan `--laporan --folder faseN`
+- VM lb1 mati listrik (dari Git Bash di laptop, ±4 menit): `./tests/lb_mati_listrik.sh 3 --folder uji`
 - Log di VM: `vagrant ssh lb1 -c "sudo journalctl -u keepalived -n 50 --no-pager"`
 - Jam: `./scripts/ctrl.sh ansible all -b -a "chronyc tracking"`, `./scripts/ctrl.sh bash /vagrant/tests/jam.sh`
 
@@ -143,8 +147,17 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   File CRLF dari Windows bikin skrip bash dan config error di Linux.
 - group_vars ada di `ansible/inventory/group_vars/`. Kalau dipindah ke `ansible/group_vars/`, variabel tidak
   terbaca oleh playbook di `ansible/playbooks/`.
-- Keepalived: weight -60. Rumusnya: priority lb1 150 - 60 = 90 < 100 (lb2) → VIP pindah. Dengan -30,
-  150 - 30 = 120 > 100 → VIP tidak pindah walau HAProxy lb1 mati. `auth_pass` maksimal 8 karakter.
+- Keepalived punya dua jalur. HAProxy mati (proses hilang): `vrrp_track_process` weight 0 → FAULT → VIP dilepas saat
+  itu juga. HAProxy macet (proses ada): `chk_haproxy` weight -60, rumusnya priority lb1 150 - 60 = 90 < 100 (lb2) → VIP
+  pindah (±8 s). Dengan -30, 150 - 30 = 120 > 100 → VIP tidak pindah. `auth_pass` maksimal 8 karakter.
+- Jangan hapus `higher_prio_send_advert true`: tanpa itu client tersangkut ±55 s di separuh pemulihan split brain (lb2
+  mundur diam-diam, lb1 tidak mengirim gratuitous ARP). HAProxy crash yang dinyalakan lagi systemd ikut memindahkan VIP
+  (±1 s); ini disengaja, `terminate_delay` akan memperlambat kasus HAProxy benar-benar mati.
+- Uji crash Keepalived: `kill -9` induknya saja bukan crash (proses VRRP sempat pamit). Cara yang benar ada di
+  `matriks.py` (`KILL_KEEPALIVED`). Unit keepalived Ubuntu tanpa `Restart=`: setelah crash total harus di-start lagi.
+- Jangan pakai `--diff` untuk role keepalived: konteks diff bisa menampilkan `auth_pass`.
+- `vagrant up lb1` pernah menggantung setelah VM menyala (SSH sudah masuk, lalu diam). `tests/lb_mati_listrik.sh` karena
+  itu memakai `VBoxManage startvm`; akibatnya /vagrant tidak ter-mount di lb1 sampai `vagrant halt` + `up` berikutnya.
 - HAProxy: template divalidasi `haproxy -c` sebelum dipasang; LB di-update satu per satu (`serial: 1`).
   `health.php` sengaja tidak menyentuh DB (kalau DB down, web tidak boleh ikut dianggap DOWN).
 - Ubuntu memetakan hostname ke 127.0.1.1 di `/etc/hosts`. `report_host` = IP lab di `zz-cluster.cnf` dan role

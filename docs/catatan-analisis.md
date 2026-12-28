@@ -42,9 +42,10 @@ selesai satu fase (Claude Code diminta mencatat di sini).
   nama loket yang dipindah ke petugas cadangan kalau petugas utama pingsan.
 - **Kenapa kedua LB memakai satu VIP?** Client tidak perlu tahu LB mana yang hidup; alamatnya tetap sama.
   Saat VIP pindah, LB baru mengirim gratuitous ARP supaya switch/host tahu MAC tujuan sudah berganti.
-- **Hitungan priority.** lb1 150, lb2 100, weight health check -60. HAProxy lb1 mati → 150 - 60 = 90 < 100
+- **Hitungan priority.** lb1 150, lb2 100, weight health check -60. HAProxy lb1 tidak menjawab → 150 - 60 = 90 < 100
   → lb2 jadi MASTER. Dengan weight -30 (angka di ringkasan modul P10 yang perlu dicek ulang), 150 - 30 = 120
-  masih > 100, jadi VIP tidak pindah walau HAProxy lb1 mati.
+  masih > 100, jadi VIP tidak pindah. Sejak Fase 9 hitungan ini hanya dipakai untuk HAProxy yang macet; kalau
+  prosesnya mati, VIP langsung dilepas tanpa menunggu hitungan.
 - **Hasil terukur Fase 3** (probe tiap 0,2 s ke VIP): keepalived lb1 mati → gangguan 1,0 s; HAProxy lb1
   mati → 5,0 s; lb1 hidup lagi (2 kasus) → 0 s; apache web1 mati → 0 s. Detail di `docs/hasil/fase3-failover.md`.
 - **Kenapa keepalived mati (1 s) jauh lebih cepat daripada HAProxy mati (5 s)?** Saat keepalived dihentikan
@@ -63,7 +64,8 @@ selesai satu fase (Claude Code diminta mencatat di sini).
   HAProxy menjaga web.
 - **Split-brain.** Kedua LB sama-sama merasa MASTER dan sama-sama memasang VIP (biasanya karena advert VRRP
   tidak sampai). Gejala: VIP terlihat di `ip addr` kedua LB. Pencegahan: VRRP unicast ke peer yang jelas,
-  autentikasi, dan jaringan yang andal. Cara cek: `playbooks/status.yml`.
+  autentikasi, dan jaringan yang andal. Cara cek: `playbooks/status.yml`. Yang berbahaya ternyata bukan saat dua LB
+  memegang VIP, tapi saat jaringannya pulih; diukur dan diperbaiki di Fase 9.
 - **Health check vs ping.** Ping hanya membuktikan host hidup. `option httpchk GET /health.php` membuktikan
   Apache + PHP menjawab 200. Server bisa "hidup" di ping tapi aplikasinya mati.
 - **Kenapa `health.php` tidak mengecek DB?** Kalau DB bermasalah dan health check ikut gagal, HAProxy akan
@@ -304,7 +306,7 @@ Angka lengkap: `docs/hasil/fase7-matriks.md` (dibuat `tests/matriks.py`, data me
   mengirim advert. Dua tahap: skrip pemeriksa butuh 2 gagal berjarak 2 s (prioritas 150 → 90), lalu lb2
   mengabaikan advert prioritas 90 dan baru menjadi MASTER setelah timer 3 advert habis (journal lb2: "received
   lower priority (90) advert ... discarding" tiga kali). Selama itu VIP menunjuk LB yang pintunya tertutup.
-  Perbaikan ada di "Ide pengembangan".
+  Diperbaiki di Fase 9 (jadi ±1,2 s).
 - **Pulih tanpa gangguan.** lb1 merebut kembali VIP (preempt) 3,7 s (Keepalived) / 6,3 s (HAProxy, perlu `rise 2`)
   setelah dinyalakan, dengan 0 request gagal: lb2 tetap melayani sampai detik VIP pindah.
 - **Primary mati: pemilihan 0,65 s, beberapa tulisan gagal.** Bukti dari log: `Received SHUTDOWN` di db3
@@ -450,6 +452,54 @@ Bukti dan angka: `docs/hasil/fase8-fondasi.md`.
   ulang bulan depan memakai bahan yang sama. Router/Shell 8.4.10 sedikit di bawah server 8.4.13 karena repo
   `mysql-tools` belum punya versi yang lebih baru; kombinasi ini lulus semua uji.
 
+## Failover LB dan kegagalan kasar (Fase 9)
+
+Bukti dan angka: `docs/hasil/fase9-failover-lb.md`; tabel lengkap `docs/hasil/fase9-matriks.md`.
+
+- **HAProxy mati: gangguan 5–6 s → ±1 s.** Dulu Keepalived hanya menanyai HAProxy tiap 2 detik, lalu menurunkan
+  priority, lalu lb2 masih menunggu 3 advert. Sekarang kernel langsung memberi tahu Keepalived begitu proses HAProxy
+  hilang (`vrrp_track_process`). lb1 masuk keadaan FAULT: dalam 0,07 s VIP dilepas dan lb1 berpamitan (advert
+  priority 0), lalu lb2 jadi MASTER di detik 0,68. Client melihatnya ±1,15 s karena paket pembuka koneksi yang hilang
+  di sela itu baru dikirim ulang TCP setelah 1 detik. Analogi: dulu satpam cadangan menelepon tiap beberapa menit
+  untuk menanyakan kabar; sekarang ada bel yang langsung berbunyi begitu satpam utama meninggalkan pos.
+- **Kenapa hitungan 150 − 60 = 90 tetap ada?** Untuk HAProxy yang *macet*: prosesnya masih ada, tapi tidak menjawab.
+  Kernel tidak melihat ada yang salah, jadi hanya pertanyaan lewat HTTP (`chk_haproxy`) yang bisa mengetahuinya.
+  Urutannya tetap seperti P10: 2 kali gagal → 150 − 60 = 90 → lb2 mengabaikan 3 advert berprioritas 90 → lb2 MASTER.
+  Totalnya ±8 s, sekarang yang paling lambat di antara kerusakan LB. Analogi: satpamnya masih duduk di kursi tapi
+  tertidur. Bel tidak berbunyi, jadi harus ditegur dua kali dulu.
+- **Split brain berbahaya saat pulih, bukan saat terjadi.** Selama advert antar LB terputus, dua LB memegang VIP dan
+  keduanya melayani, jadi 0 request baca gagal. Masalahnya muncul saat jaringan tersambung lagi. Dengan config lama, 4 dari
+  8 pemulihan membuat client tersangkut 53–56 s (laptop Windows 10–12 s). Penyebabnya siapa yang terdengar duluan:
+  - lb1 mendengar lb2 duluan: lb1 sadar ada yang ikut memegang VIP, lalu mengumumkan ulang alamat kartunya
+    (*gratuitous ARP*). Client pindah ke lb1 dalam ±0,5 s;
+  - lb2 mendengar lb1 duluan: lb2 langsung mundur tanpa suara. lb1 tidak pernah tahu, jadi tidak mengumumkan apa-apa.
+    Client tetap mengirim ke lb2 yang sudah melepas VIP, sampai catatan ARP-nya kedaluwarsa.
+  `higher_prio_send_advert true` mewajibkan lb2 mengirim satu advert lagi sebelum mundur, sehingga lb1 selalu
+  mengumumkan ulang. Hasilnya 0 dari 8 tersangkut, termasuk 3 putaran dengan urutan yang dulu selalu macet. Analogi:
+  dua loket sama-sama buka. Loket kedua tutup diam-diam, dan antreannya tetap berdiri di depan loket kosong. Sekarang
+  petugasnya harus berteriak "saya tutup" dulu, lalu loket pertama memanggil antrean itu.
+- **Keepalived crash total: 0 request gagal.** Tidak ada yang berpamitan, jadi lb2 menunggu 3 advert hilang (±3 s).
+  Selama itu VIP masih menempel di lb1 dan HAProxy lb1 masih bekerja, jadi client tidak merasakan apa-apa. Yang perlu
+  diingat: paket Keepalived Ubuntu tidak menyalakan ulang dirinya (`Restart=` tidak ada), jadi lb1 tetap tanpa
+  penjaga sampai dinyalakan lagi (`start.sh` melakukannya).
+- **VM lb1 mati listrik: ±3 s gangguan.** lb2 menunggu 3 advert hilang, sama seperti crash total. Bedanya, tidak ada
+  lagi mesin yang memegang VIP selama menunggu, jadi client merasakannya penuh. Saat lb1 menyala lagi, ia tidak
+  langsung merebut VIP: Keepalived bisa hidup lebih dulu daripada HAProxy, jadi lb1 menunggu `chk_haproxy` berhasil.
+  Hasilnya 0 dari 820 request baca gagal selama lb1 boot dan kembali. Analogi: satpam yang pingsan baru ketahuan
+  setelah tiga kali tidak menjawab panggilan; saat sembuh, ia baru boleh berjaga setelah membuktikan pintunya bisa
+  dibuka.
+- **Hanya proses VRRP yang crash: ±3 s gangguan.** Induk Keepalived langsung menyalakan proses baru. Proses baru itu
+  membersihkan VIP dulu dan mulai dari BACKUP, sehingga ada ±3 s tanpa pemegang VIP sampai lb2, lalu lb1,
+  mengambilnya. Ironisnya, "sembuh sendiri" di sini lebih terasa daripada mati total.
+- **HAProxy crash yang langsung dinyalakan lagi systemd: sedikit lebih lama daripada dulu.** Dulu VIP diam di lb1 dan
+  gangguannya hanya selama HAProxy menyala ulang (0,2–0,4 s). Sekarang VIP pindah ke lb2 dulu (±1 s, 1 request baca
+  gagal), lalu kembali tanpa gangguan. Ini harga yang disengaja: `terminate_delay` 0,5 s bisa mencegahnya, tetapi
+  membuat HAProxy yang benar-benar mati ikut lebih lambat pindah.
+- **Cara merusak menentukan apa yang diuji.** Percobaan pertama meng-`kill -9` induk Keepalived saja. Hasilnya bagus,
+  tetapi menipu: proses VRRP (anaknya) sadar induknya mati dan sempat berpamitan, sama saja dengan `systemctl stop`.
+  Crash sungguhan ditiru dengan membekukan induknya, mematikan anaknya, baru mematikan induknya. Analogi: menguji
+  alarm kebakaran dengan memberi tahu petugasnya dulu bukan ujian yang jujur.
+
 ## Ide pengembangan (kalau ada waktu)
 
 Ide yang sudah dijadwalkan ada di `docs/ROADMAP.md` (Fase 9–14). Sisanya:
@@ -462,8 +512,9 @@ Ide lama (sudah masuk ROADMAP):
 - `consistency: BEFORE_ON_PRIMARY_FAILOVER` di InnoDB Cluster supaya primary baru tidak melayani data basi.
 - Firewall (ufw) dengan aturan eksplisit: VRRP (protokol 112) antar LB, 3306/33061 antar DB, 80 dari VIP.
 - Monitoring (Prometheus + Grafana) untuk grafik saat failover.
-- Mempercepat failover saat HAProxy mati (sekarang 5 s): `interval 1` di `chk_haproxy` (deteksi ±1–2 s), atau
-  track script tanpa weight sehingga lb1 masuk FAULT dan langsung melepas VIP seperti skenario keepalived mati
-  (±1 s). Konsekuensinya: tidak lagi memperagakan hitungan priority 150 − 60 = 90 dari modul P10.
+- Mempercepat failover saat HAProxy *macet* (sekarang ±8 s, Fase 9): `interval 1` di `chk_haproxy`. HAProxy yang mati
+  sudah ditangani di Fase 9.
+- Keepalived menyalakan ulang dirinya setelah crash total: drop-in systemd `Restart=on-failure` (paket Ubuntu tidak
+  mengaturnya).
 - Mengurangi tulis gagal saat pindah primary: aplikasi mengirim ulang otomatis (retry) sekali bila menerima error
   `read-only` / `gone away`, atau menurunkan TTL metadata Router.

@@ -5,8 +5,19 @@ global_defs {
     script_user root
 }
 
-# Cek HAProxy lewat HTTP (monitor-uri /lb-health), bukan cuma cek prosesnya ada.
-# Gagal 2x berturut-turut → priority node ini turun {{ keepalived_check_weight | abs }}.
+# HAProxy diawasi dengan dua cara, karena rusaknya bisa dua macam.
+#
+# 1. Prosesnya hilang (mati / crash). Kernel langsung memberi tahu Keepalived, tanpa menunggu jadwal cek. Weight 0
+#    artinya bukan mengurangi priority, tapi masuk keadaan FAULT: VIP dilepas saat itu juga dan LB pasangan diberi
+#    tahu supaya langsung mengambil alih.
+vrrp_track_process proses_haproxy {
+    process haproxy
+    quorum 1
+    weight 0
+}
+
+# 2. Prosesnya ada tapi tidak menjawab (macet). Cek lewat HTTP (monitor-uri /lb-health).
+#    Gagal 2x berturut-turut → priority node ini turun {{ keepalived_check_weight | abs }}.
 vrrp_script chk_haproxy {
     script "/usr/bin/curl -fsS -o /dev/null --max-time 1 http://127.0.0.1/lb-health"
     interval 2
@@ -24,6 +35,11 @@ vrrp_instance VI_WEB {
     priority {{ keepalived_priority }}
     advert_int 1
 
+    # Setelah split brain (dua LB sama-sama memegang VIP), LB yang kalah priority mengirim satu advert lagi sebelum
+    # mundur. LB yang menang jadi tahu VIP barusan dipegang dua LB, lalu mengumumkan ulang alamat kartunya (gratuitous
+    # ARP). Tanpa ini client bisa terus mengirim ke LB yang sudah mundur (docs/hasil/fase9-failover-lb.md).
+    higher_prio_send_advert true
+
     # VRRP unicast: advert dikirim langsung ke LB pasangan (lebih andal daripada multicast).
     unicast_src_ip {{ ansible_host }}
     unicast_peer {
@@ -39,6 +55,10 @@ vrrp_instance VI_WEB {
 
     virtual_ipaddress {
         {{ vip_address }}/{{ lab_prefix }} dev {{ lab_interface }}
+    }
+
+    track_process {
+        proses_haproxy
     }
 
     track_script {
