@@ -16,8 +16,10 @@ innodb_cluster_env:
   # antar node DB tidak lagi cocok, mis. binlog satu node rusak (README, bagian "Kalau ada masalah"):
   #   -e db_recover_primary=db3      reboot cluster dari node itu dengan force; transaksi yang tidak ada di sana dibuang
   #   -e db_recover_reclone=db1,db2  node itu (kalau tidak ONLINE) dikeluarkan lalu diisi ulang lewat clone
+  #   -e db_recover_reclone_online=true  bersama opsi di atas: SECONDARY yang masih ONLINE ikut diisi ulang
   JL_REBOOT_PRIMARY: "{{ hostvars[db_recover_primary]['ansible_host'] if db_recover_primary | default('') else '' }}"
   JL_RECLONE: "{{ (db_recover_reclone | default('')).split(',') | select | map('extract', hostvars, 'ansible_host') | join(',') }}"
+  JL_RECLONE_ONLINE: "{{ '1' if db_recover_reclone_online | default(false) | bool else '' }}"
 
 # Batas waktu tiap skrip AdminAPI (detik). Normalnya selesai dalam hitungan detik; addInstance dengan clone
 # ±1–2 menit per node. Kalau server DB macet (mis. Group Replication terkunci setelah kehilangan mayoritas),

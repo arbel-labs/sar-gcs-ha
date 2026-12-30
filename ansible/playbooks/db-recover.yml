@@ -9,6 +9,9 @@
 # Kalau reboot ditolak karena GTID antar node tidak cocok (mis. binlog satu node rusak setelah disk laptop penuh),
 # pilih node yang datanya dipercaya, lalu isi ulang node lain lewat clone (README, bagian "Kalau ada masalah"):
 #   ./scripts/ctrl.sh ansible-playbook playbooks/db-recover.yml -e db_recover_primary=db3 -e db_recover_reclone=db1,db2
+#
+# Kalau backup melaporkan binlog satu SECONDARY rusak padahal node itu masih ONLINE, isi ulang node itu saja:
+#   ./scripts/ctrl.sh ansible-playbook playbooks/db-recover.yml -e db_recover_reclone=db2 -e db_recover_reclone_online=true
 - name: Pulihkan InnoDB Cluster
   hosts: controller
   gather_facts: false

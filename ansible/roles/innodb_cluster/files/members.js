@@ -3,7 +3,8 @@
 //   (data disalin utuh dari anggota lain, node baru restart sekali).
 // - Node yang tercatat tapi sedang tidak ONLINE (mis. habis reboot) -> cluster.rejoinInstance().
 // - Node di JL_RECLONE yang tidak ONLINE (db-recover.yml -e db_recover_reclone=...) -> removeInstance (force), lalu
-//   addInstance dengan clone: data lama node itu dibuang dan disalin ulang dari anggota yang ONLINE.
+//   addInstance dengan clone: data lama node itu dibuang dan disalin ulang dari anggota yang ONLINE. Dengan
+//   JL_RECLONE_ONLINE=1 berlaku juga untuk SECONDARY yang masih ONLINE (mis. satu berkas binlog-nya rusak).
 // - Terakhir, opsi cluster yang diandalkan aplikasi (consistency) dipastikan sama di semua node yang aktif.
 // Status dibaca lewat SQL (metadata + performance_schema) supaya tidak bergantung format cluster.status().
 // Penanda output: [OK] [CHANGED] [INFO] [WARN] [FATAL].
@@ -82,9 +83,24 @@ function firstMatching(list, pred) {
 
 // Pemulihan manual: IP node yang datanya tidak dipakai lagi dan harus diisi ulang lewat clone.
 var RECLONE = (os.getenv('JL_RECLONE') || '').split(',').filter(function (h) { return h; });
+var RECLONE_ONLINE = os.getenv('JL_RECLONE_ONLINE') === '1';
+
+// Node ONLINE hanya boleh diisi ulang kalau cluster tetap punya mayoritas selama node itu keluar (±2 menit).
+function checkRecloneOnline(host, role) {
+  var others = Object.keys(groupState).filter(function (h) { return h !== host && groupState[h].state === 'ONLINE'; });
+  if (role === 'PRIMARY') {
+    die(host + ' sedang PRIMARY, tidak diisi ulang. Pindahkan dulu primary-nya: matikan MySQL di node itu (tombol ' +
+        'Uji failover), nyalakan lagi, lalu ulangi');
+  }
+  if (others.length < 2) {
+    die('mengisi ulang ' + host + ' butuh minimal 2 node lain yang ONLINE, sekarang hanya ' + others.length);
+  }
+}
 
 var probes = probeAll();
-var online = firstMatching(probes, function (x) { return x.quorum; });
+// Sebisanya lewat node yang tidak akan diisi ulang, supaya sambungan ini tidak ikut putus di tengah jalan.
+var online = firstMatching(probes, function (x) { return x.quorum && RECLONE.indexOf(x.host) < 0; }) ||
+  firstMatching(probes, function (x) { return x.quorum; });
 if (!online) {
   die('tidak ada member ONLINE yang punya quorum. Jalankan ensure_cluster dulu (atau playbooks/db-recover.yml)');
 }
@@ -112,14 +128,15 @@ for (var k = 0; k < probes.length; k++) {
   var g = groupState[host];
   var active = g && (g.state === 'ONLINE' || g.state === 'RECOVERING');
 
-  if (RECLONE.indexOf(host) >= 0 && !active) {
+  if (RECLONE.indexOf(host) >= 0 && (!active || RECLONE_ONLINE)) {
     if (!p.reachable) {
       println('[WARN] ' + host + ' mau diisi ulang (db_recover_reclone) tapi tidak bisa dihubungi, dilewati');
       continue;
     }
+    if (active) { checkRecloneOnline(host, g.role); }
     if (inMetadata[host + ':3306']) {
-      println('[INFO] ' + host + ': removeInstance (force) sebelum diisi ulang');
-      cluster.removeInstance(host + ':3306', { force: true });
+      println('[INFO] ' + host + ': removeInstance sebelum diisi ulang');
+      cluster.removeInstance(host + ':3306', { force: !active });
     }
     println('[INFO] mengisi ulang ' + host + ' dengan clone (data lama diganti, node restart sekali)...');
     cluster.addInstance(conn(host), { recoveryMethod: 'clone' });
