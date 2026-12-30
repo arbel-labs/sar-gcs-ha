@@ -31,7 +31,7 @@ apt-get install -y -qq ansible apache2-utils iperf3 curl jq python3 iputils-cloc
 # Alat pemeriksa scripts/lint.sh: sama dengan yang dipasang CI (.github/workflows/ci.yml), ditambah node yang
 # sudah ada di runner CI, supaya lint di ctrl menjalankan semua pemeriksaan CI (tanpa [SKIP]). haproxy dan
 # keepalived di ctrl hanya untuk memvalidasi config LB hasil template; layanannya dimatikan.
-apt-get install -y -qq yamllint ansible-lint shellcheck php-cli haproxy keepalived >/dev/null
+apt-get install -y -qq yamllint ansible-lint shellcheck php-cli haproxy keepalived nftables >/dev/null
 apt-get install -y -qq --no-install-recommends nodejs >/dev/null
 systemctl disable --now haproxy keepalived >/dev/null 2>&1 || true
 

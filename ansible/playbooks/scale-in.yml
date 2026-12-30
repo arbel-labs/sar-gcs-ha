@@ -14,8 +14,8 @@
 # Pengaman: node seed (grup db_bootstrap) tidak boleh dikeluarkan, minimal tersisa 2 web dan 3 DB.
 #
 # Yang dibersihkan: anggota cluster (removeInstance), backend HAProxy, daftar node dashboard (config.php di web
-# yang tersisa), daftar node tombol Uji failover (/etc/uji-api.json di ctrl), daftar node DB untuk backup, dan
-# catatan MySQL Router-nya di cluster.
+# yang tersisa), daftar node tombol Uji failover (/etc/uji-api.json di ctrl), daftar node DB untuk backup, catatan
+# MySQL Router-nya di cluster, dan izin alamatnya di firewall node lain.
 
 - name: Periksa daftar node yang dikeluarkan
   hosts: controller
@@ -105,3 +105,27 @@
   roles:
     - role: uji_api
     - role: backup
+
+- name: Siapkan aturan firewall tanpa node yang dikeluarkan
+  hosts: all:!mesh
+  become: true
+  vars:
+    firewall_exclude_nodes: "{{ (remove_nodes | default('')).split(',') | map('trim') | select | list }}"
+  tasks:
+    - name: Role firewall di node yang tersisa
+      ansible.builtin.include_role:
+        name: firewall
+      when: inventory_hostname not in firewall_exclude_nodes
+
+- name: Pasang firewall yang berubah (satu node demi satu)
+  hosts: all:!mesh
+  become: true
+  gather_facts: false
+  serial: 1
+  order: reverse_inventory
+  tasks:
+    - name: Pasang, buktikan masih bisa masuk, lalu sahkan
+      ansible.builtin.include_role:
+        name: firewall
+        tasks_from: pasang
+      when: "'[BEDA]' in firewall_cek.stdout | default('')"

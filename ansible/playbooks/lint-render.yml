@@ -1,14 +1,14 @@
 ---
-# Dipakai scripts/lint.sh (lokal dan CI), bukan untuk lab: render template HAProxy + Keepalived dari
-# inventory ke folder sementara, supaya bisa divalidasi dengan haproxy -c dan keepalived -t tanpa VM.
-# Dijalankan lint.sh dengan inventory salinan (tanpa vault) dan -e out_dir=... lab_interface=...
+# Dipakai scripts/lint.sh (lokal dan CI), bukan untuk lab: render template HAProxy, Keepalived, dan firewall dari
+# inventory ke folder sementara, supaya bisa divalidasi dengan haproxy -c, keepalived -t, dan nft -c tanpa VM.
+# Dijalankan lint.sh dengan inventory salinan (tanpa vault); nilai khusus mesin ini dikirim lewat -e (lihat lint.sh).
 - name: Render config load balancer untuk divalidasi
   hosts: loadbalancers
   connection: local
   gather_facts: false
-  vars:
-    # Default role haproxy (playbook ini tidak menjalankan role-nya).
-    haproxy_exclude_backends: []
+  vars_files:
+    # Nilai bawaan role haproxy (playbook ini tidak menjalankan role-nya).
+    - ../roles/haproxy/defaults/main.yml
   tasks:
     - name: Render haproxy.cfg
       ansible.builtin.template:
@@ -21,5 +21,19 @@
       ansible.builtin.template:
         src: ../roles/keepalived/templates/keepalived.conf.j2
         dest: "{{ out_dir }}/keepalived-{{ inventory_hostname }}.conf"
+        mode: "0644"
+      delegate_to: localhost
+
+- name: Render aturan firewall untuk divalidasi (satu node per peran)
+  hosts: loadbalancers[0]:webservers[0]:dbservers[0]:controller[0]
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../roles/firewall/defaults/main.yml
+  tasks:
+    - name: Render aturan firewall
+      ansible.builtin.template:
+        src: ../roles/firewall/templates/aturan.nft.j2
+        dest: "{{ out_dir }}/firewall-{{ inventory_hostname }}.nft"
         mode: "0644"
       delegate_to: localhost

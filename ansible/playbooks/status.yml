@@ -4,6 +4,7 @@
 #   - status tiap server backend di HAProxy (UP/DOWN)
 #   - status InnoDB Cluster + hitungan quorum
 #   - backup terakhir
+#   - firewall aktif di tiap node
 #
 #   ./scripts/ctrl.sh ansible-playbook playbooks/status.yml
 - name: Status load balancer
@@ -53,3 +54,23 @@
       ansible.builtin.include_role:
         name: backup
         tasks_from: status
+
+- name: Status firewall
+  hosts: all:!mesh
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Bandingkan aturan yang aktif dengan yang disiapkan Ansible
+      ansible.builtin.shell: >-
+        /usr/local/sbin/gcs-firewall cek 2>/dev/null
+        || echo "[BEDA] $(hostname): firewall belum dipasang"
+      register: firewall
+      changed_when: false
+
+    - name: Ringkasan
+      ansible.builtin.debug:
+        msg: "[STATUS] firewall {{ 'bermasalah: ' ~ masalah | join('; ') if masalah else 'aktif di semua node' }}"
+      vars:
+        masalah: "{{ ansible_play_hosts_all | map('extract', hostvars, 'firewall')
+                     | map(attribute='stdout', default='ada node yang tidak menjawab') | reject('match', '.OK.') | list }}"
+      run_once: true  # noqa: run-once[task]

@@ -1,6 +1,7 @@
 ---
 # Membangun seluruh lab. Bisa dijalankan per bagian dengan --tags (lihat README / docs/ROADMAP.md):
 #   common      → semua node (Fase 1)
+#   firewall    → firewall per peran, dipasang satu node demi satu (Fase 12)
 #   tls         → CA lab + sertifikat HTTPS untuk LB dan ctrl (Fase 12)
 #   web         → Apache + PHP + kode aplikasi (Fase 2)
 #   haproxy     → load balancer (Fase 2)
@@ -20,6 +21,31 @@
   roles:
     - role: common
       tags: [common]
+
+- name: Siapkan aturan firewall (belum dipasang)
+  hosts: all:!mesh
+  become: true
+  gather_facts: false
+  roles:
+    - role: firewall
+      tags: [firewall]
+
+# Urutan terbalik: lb2 sebelum lb1, supaya yang diubah duluan adalah LB cadangan, bukan yang sedang memegang VIP.
+- name: Pasang firewall yang berubah (satu node demi satu)
+  hosts: all:!mesh
+  become: true
+  gather_facts: false
+  serial: 1
+  order: reverse_inventory
+  tasks:
+    - name: Pasang, buktikan masih bisa masuk, lalu sahkan
+      ansible.builtin.include_role:
+        name: firewall
+        tasks_from: pasang
+        apply:
+          tags: [firewall]
+      when: not ansible_check_mode and '[BEDA]' in firewall_cek.stdout
+      tags: [firewall]
 
 - name: CA lab dan sertifikat HTTPS (di ctrl)
   hosts: controller

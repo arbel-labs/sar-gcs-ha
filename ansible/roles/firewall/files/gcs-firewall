@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Memasang firewall dengan jaring pengaman. Dikelola Ansible (role firewall).
+#
+#   gcs-firewall cek             aturan yang aktif sama dengan yang disiapkan? [OK] atau [BEDA]
+#   gcs-firewall pasang <detik>  aktifkan aturan yang disiapkan; kalau tidak disahkan dalam <detik>, aturan lama kembali
+#   gcs-firewall sahkan          jadikan tetap (dipakai lagi saat boot)
+#   gcs-firewall batal           kembali ke aturan tetap yang lama; dijalankan otomatis kalau tidak disahkan
+#
+# Mematikan firewall untuk mencari masalah: sudo systemctl stop nftables; menyalakan lagi: sudo systemctl start nftables
+set -euo pipefail
+SIAP=/etc/gcs-firewall.nft          # disiapkan Ansible
+TETAP=/etc/nftables.conf            # dibaca nftables.service saat boot
+SIDIK=/var/lib/gcs-firewall.sidik   # sidik jari aturan yang disahkan, seperti yang tercatat di kernel
+JAGA=gcs-firewall-batal
+
+aktif() { nft -s list table inet gcs_firewall 2>/dev/null | sha256sum; }
+
+case "${1:-}" in
+  cek)
+    if ! nft list table inet gcs_firewall >/dev/null 2>&1; then beda="firewall tidak aktif"
+    elif ! cmp -s "$SIAP" "$TETAP"; then beda="ada aturan baru yang belum dipasang"
+    elif [ "$(aktif)" != "$(cat "$SIDIK" 2>/dev/null)" ]; then beda="aturan di kernel diubah di luar Ansible"
+    elif ! systemctl -q is-enabled nftables; then beda="firewall tidak akan menyala saat boot"
+    else echo "[OK] $(hostname): firewall aktif"; exit 0; fi
+    echo "[BEDA] $(hostname): $beda"
+    ;;
+  pasang)
+    nft -c -f "$SIAP"
+    systemctl stop "$JAGA.timer" 2>/dev/null || true
+    # Penjaga dinyalakan sebelum aturannya: kalau aturan baru memutus SSH, tidak ada lagi yang bisa membatalkannya.
+    systemd-run --quiet --collect --unit="$JAGA" --on-active="${2:?detik}" --timer-property=AccuracySec=1s "$0" batal
+    nft -f "$SIAP"
+    ;;
+  sahkan)
+    # Gagal kalau penjaganya sudah telanjur membatalkan.
+    systemctl -q is-active "$JAGA.timer" || { echo "[FATAL] sudah dibatalkan otomatis, pasang lagi" >&2; exit 1; }
+    systemctl stop "$JAGA.timer"
+    install -m 644 "$SIAP" "$TETAP"
+    systemctl -q enable nftables
+    systemctl reload-or-restart nftables   # membaca ulang aturan; bukan restart, yang mengosongkan semua tabel dulu
+    aktif > "$SIDIK"
+    ;;
+  batal)
+    systemctl stop "$JAGA.timer" 2>/dev/null || true
+    if grep -q 'table inet gcs_firewall' "$TETAP" 2>/dev/null; then nft -f "$TETAP"; else nft destroy table inet gcs_firewall; fi
+    ;;
+  *) sed -n '2,10p' "$0"; exit 2 ;;
+esac

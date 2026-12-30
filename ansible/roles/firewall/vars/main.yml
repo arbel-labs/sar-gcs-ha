@@ -1,0 +1,7 @@
+---
+# Keadaan lab dalam satu baris, dibaca lewat VIP: "lb1=true lb2=true web1=UP ... db3=ONLINE". Jalur yang dilewatinya
+# mencakup hampir semua aturan firewall: LB → web, web → status HAProxy, web → DB, dan antar node DB.
+firewall_perintah_keadaan: >-
+  set -o pipefail;
+  curl -fsS --max-time 5 https://{{ vip_address }}/api/status.php |
+  jq -er '[(.lbs[] | "\(.name)=\(.haproxy)"), ((.webs + .db.members)[] | "\(.name)=\(.state)")] | join(" ")'

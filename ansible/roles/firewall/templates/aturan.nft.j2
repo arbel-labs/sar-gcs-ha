@@ -1,0 +1,71 @@
+#!/usr/sbin/nft -f
+# Dikelola Ansible (role firewall) — jangan edit manual. Daftar yang diizinkan: roles/firewall/defaults/main.yml.
+{% macro alamat(dari) -%}
+{% set ip = namespace(semua=[]) -%}
+{% for d in dari -%}
+{% if d == 'lab' %}{% set ip.semua = ip.semua + [lab_network] %}
+{%- elif d == 'laptop' %}{% set ip.semua = ip.semua + [lab_host_ip] %}
+{%- else %}{# bukan `difference`: urutannya acak, sehingga aturan yang sama terlihat berubah #}
+{%- set ip.semua = ip.semua + (groups[d] | reject('in', firewall_exclude_nodes)
+                               | map('extract', hostvars, 'ansible_host') | list) %}
+{%- endif %}
+{%- endfor -%}
+{ {{ ip.semua | join(', ') }} }
+{%- endmacro %}
+
+# Hanya tabel ini yang diganti, dalam satu langkah (tidak ada saat tanpa firewall). Tabel milik program lain, misalnya
+# pemutus jaringan di tests/matriks.py, tidak disentuh.
+destroy table inet gcs_firewall
+
+table inet gcs_firewall {
+    # Sambungan TCP tidak dicatat kernel (conntrack). Catatannya terbatas; banjir sambungan akan memenuhinya, lalu
+    # sambungan yang sah ikut ditolak. Firewall ini memang tidak membutuhkannya (lihat aturan SYN di bawah).
+    chain tcp_masuk {
+        type filter hook prerouting priority raw; policy accept;
+        meta l4proto tcp notrack
+    }
+    chain tcp_keluar {
+        type filter hook output priority raw; policy accept;
+        meta l4proto tcp notrack
+    }
+
+    chain masuk {
+        type filter hook input priority filter; policy drop;
+
+        iif lo accept
+        # Balasan untuk pertanyaan yang dikirim node ini sendiri: UDP (DNS, jam) dan ping. Hanya dua jenis itu. Kalau
+        # berlaku untuk semua, VRRP yang izinnya terlupa tetap lolos: LB cadangan sempat mengambil VIP dan mengirim
+        # tandanya sendiri, lalu tanda dari pasangannya dianggap balasan, dan kesalahan itu tidak ketahuan.
+        meta l4proto { udp, icmp } ct state established,related accept
+        # TCP: yang dinilai hanya paket pembuka sambungan (SYN). Tanpa pembuka, tidak ada layanan yang bisa dimasuki;
+        # kernel langsung membalas "sambungan itu tidak ada". Jadi sambungan yang sedang jalan tidak putus saat firewall
+        # dipasang, dan setelah satu node mati mendadak, pasangannya cepat tahu bahwa sambungan lamanya tidak berlaku.
+        tcp flags & (fin | syn | rst | ack) != syn accept
+        # ping, cap waktu ICMP (tests/jam.sh), dan pesan galat jaringan
+        icmp type { echo-request, timestamp-request, destination-unreachable, time-exceeded, parameter-problem } accept
+
+        # Kartu NAT Vagrant: `vagrant ssh` dari laptop, dan balasan DHCP
+        iifname "{{ firewall_kartu_nat }}" tcp dport 22 accept
+        iifname "{{ firewall_kartu_nat }}" udp sport 67 udp dport 68 accept
+{% if inventory_hostname not in groups[firewall_ssh_dari] %}
+
+        # SSH untuk Ansible
+        ip saddr {{ alamat([firewall_ssh_dari]) }} tcp dport 22 accept
+{% endif %}
+{% for grup, daftar in firewall_aturan.items() if inventory_hostname in groups[grup] %}
+{% for a in daftar %}
+
+        # {{ a.untuk }}
+{% if a.port is defined %}
+        ip saddr {{ alamat(a.dari) }} {{ a.protokol | default('tcp') }} dport { {{ a.port | join(', ') }} } accept
+{% else %}
+        ip saddr {{ alamat(a.dari) }} ip protocol {{ a.protokol }} accept
+{% endif %}
+{% endfor %}
+{% endfor %}
+
+        # Selain itu ditolak. Sambungan TCP dijawab "ditolak", supaya pengirim yang salah alamat langsung tahu, bukan
+        # menunggu sampai batas waktunya habis.
+        meta l4proto tcp reject with tcp reset
+    }
+}

@@ -1,0 +1,33 @@
+---
+# Menyiapkan dan memeriksa aturan di semua node sekaligus. Belum ada yang dipasang: itu tugas pasang.yml, satu node demi
+# satu, dan hanya untuk node yang aturannya berbeda.
+- name: Install nftables
+  ansible.builtin.apt:
+    name: nftables
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Program pemasang firewall
+  ansible.builtin.copy:
+    src: gcs-firewall
+    dest: /usr/local/sbin/gcs-firewall
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Aturan untuk node ini (disiapkan, belum dipasang)
+  ansible.builtin.template:
+    src: aturan.nft.j2
+    dest: /etc/gcs-firewall.nft
+    owner: root
+    group: root
+    mode: "0644"
+    validate: nft -c -f %s
+
+- name: Bandingkan dengan firewall yang sedang aktif
+  ansible.builtin.command:
+    argv: [/usr/local/sbin/gcs-firewall, cek]
+  register: firewall_cek
+  changed_when: false
+  check_mode: false  # hanya membaca, jadi boleh jalan juga di --check

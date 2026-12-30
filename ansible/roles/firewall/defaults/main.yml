@@ -1,0 +1,32 @@
+---
+# Firewall tiap node (nftables). Yang boleh masuk hanya yang tertulis di sini; selain itu ditolak.
+#
+# Aturan per grup inventory. `dari`: nama grup, `lab` (semua alamat di jaringan lab), atau `laptop`.
+# Layanan baru yang harus bisa dihubungi node lain: tambahkan di sini, lalu di daftar harapan tests/keamanan.py.
+firewall_aturan:
+  loadbalancers:
+    - {port: [80, 443], dari: [lab], untuk: dashboard dan laporan drone}
+    - {port: ["{{ hostvars[groups['loadbalancers'][0]].haproxy_stats_port }}"], dari: [webservers, controller, laptop],
+       untuk: "status HAProxy, dibaca juga oleh dashboard"}
+    - {port: ["{{ hostvars[groups['loadbalancers'][0]].haproxy_peer_port }}"], dari: [loadbalancers],
+       untuk: hitungan kuota antar LB}
+    - {protokol: 112, dari: [loadbalancers], untuk: "VRRP, tanda hidup antar Keepalived"}
+  webservers:
+    - {port: [80], dari: [loadbalancers, controller], untuk: hanya lewat LB; ctrl untuk benchmark}
+  dbservers:
+    - {port: [3306], dari: [dbservers, webservers, controller], untuk: "antar node cluster, MySQL Router, AdminAPI, dan backup"}
+  controller:
+    - {port: ["{{ uji_api_port }}"], dari: [laptop], untuk: tombol di dashboard}
+    - {protokol: udp, port: [123], dari: [lab], untuk: jam (NTP) untuk node lain}
+
+# Pengelolaan lewat Ansible: SSH dari ctrl ke semua node lain.
+firewall_ssh_dari: controller
+
+# Kartu NAT Vagrant (`vagrant ssh` masuk lewat sini). Bukan kartu lab, jadi di sini memang IP NAT yang dicari.
+firewall_kartu_nat: "{{ ansible_facts.default_ipv4.interface }}"
+
+# Kalau aturan baru tidak disahkan dalam waktu ini (detik), node kembali ke aturan sebelumnya.
+firewall_batas_sahkan: 60
+
+# Node yang sedang dikeluarkan (diisi scale-in.yml): alamatnya tidak lagi diizinkan di node lain.
+firewall_exclude_nodes: []

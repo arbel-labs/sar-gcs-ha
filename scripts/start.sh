@@ -7,7 +7,8 @@
 #
 # db-recover.yml aman walau cluster sudah ONLINE: ia hanya memeriksa ([OK]) dan bertindak kalau perlu
 # (rebootClusterFromCompleteOutage setelah semua node DB mati, atau rejoin node yang tertinggal).
-# [SIAP] hanya dicetak kalau VIP dipegang LB, semua web UP, semua anggota cluster ONLINE, dan jam node sinkron.
+# [SIAP] hanya dicetak kalau VIP dipegang LB, semua web UP, semua anggota cluster ONLINE, jam node sinkron, dan firewall
+# aktif di semua node.
 # web4/db4/edge tidak ikut (autostart: false di Vagrantfile).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -18,7 +19,7 @@ for a in "$@"; do
   case "$a" in
     --site) SITE=1 ;;
     --paksa) PAKSA=1 ;;
-    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "argumen tidak dikenal: $a (lihat --help)" >&2; exit 2 ;;
   esac
 done
@@ -141,7 +142,8 @@ jam_ok=$(grep -c '| CHANGED' <<<"$jam" || true)
 jam_belum=$(grep -oE '^[a-z0-9]+ \| (FAILED|UNREACHABLE)' <<<"$jam" | cut -d' ' -f1 | paste -sd, - | sed 's/,/, /g' || true)
 if [ -n "$jam_belum" ]; then echo "jam: belum sinkron di $jam_belum"; else echo "jam: $jam_ok node mengikuti ctrl, sisa koreksi < 10 ms"; fi
 
-# Penilaian akhir: VIP dipegang LB, tidak ada backend DOWN, semua anggota cluster ONLINE, jam sinkron, VIP menjawab.
+# Penilaian akhir: VIP dipegang LB, tidak ada backend DOWN, semua anggota cluster ONLINE, jam sinkron, firewall aktif,
+# dan VIP menjawab lewat HTTPS.
 masalah=()
 grep -q 'MEMEGANG VIP' <<<"$status" || masalah+=("tidak ada LB yang memegang VIP")
 if grep -qE '=(DOWN|MAINT|NOLB)|tidak menjawab' <<<"$status"; then masalah+=("ada web server yang tidak UP di HAProxy"); fi
@@ -150,8 +152,11 @@ if grep -qE '^\[STATUS\] ONLINE ([0-9]+) dari ([0-9]+)' <<<"$status"; then
   [ "$on" = "$tot" ] || masalah+=("cluster DB baru $on dari $tot anggota ONLINE")
 else masalah+=("status cluster DB tidak terbaca"); fi
 if [ -n "$jam_belum" ] || [ "$jam_ok" -eq 0 ]; then masalah+=("jam belum sinkron${jam_belum:+ di: $jam_belum}"); fi
-kode=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://$VIP/health.php" || true)
-[ "$kode" = "200" ] || masalah+=("VIP $VIP belum menjawab (HTTP $kode)")
+grep -qF '[STATUS] firewall aktif di semua node' <<<"$status" || masalah+=("ada node tanpa firewall")
+# --ssl-no-revoke: CA lab tidak punya daftar sertifikat yang dicabut, yang diminta curl bawaan Windows.
+kode=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 --cacert .lab/tls/ca.crt --ssl-no-revoke \
+  "https://$VIP/health.php" || true)
+[ "$kode" = "200" ] || masalah+=("https://$VIP belum menjawab (HTTP $kode)")
 
 if [ "${#masalah[@]}" -gt 0 ]; then
   printf '\n[PERHATIAN] lab menyala tapi belum sehat (%s detik):\n' "$SECONDS"
@@ -159,4 +164,4 @@ if [ "${#masalah[@]}" -gt 0 ]; then
   echo "  Coba: ./scripts/start.sh --site, lalu ./scripts/ctrl.sh ansible-playbook playbooks/status.yml"
   exit 1
 fi
-printf '\n[SIAP] dalam %s detik. Dashboard: http://%s  ·  stats HAProxy: http://192.168.10.11:8404/stats\n' "$SECONDS" "$VIP"
+printf '\n[SIAP] dalam %s detik. Dashboard: https://%s  ·  stats HAProxy: http://192.168.10.11:8404/stats\n' "$SECONDS" "$VIP"
