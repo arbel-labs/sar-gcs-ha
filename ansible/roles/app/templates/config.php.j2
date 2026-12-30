@@ -13,6 +13,14 @@ return [
     'drone_token_key'  => '{{ drone_token_key }}',
     'drone_token_seri' => [{% for drone, seri in drone_token_seri.items() %}'{{ drone }}' => {{ seri }}, {% endfor %}],
 
+    // Batas peringatan drone di dashboard (roles/app/defaults/main.yml).
+    'peringatan' => [
+        'baterai'  => {{ app_peringatan_baterai }},
+        'sinyal'   => {{ app_peringatan_sinyal }},
+        'hilang_s' => {{ app_peringatan_hilang_s }},
+        'pantau_s' => {{ app_peringatan_pantau_s }},
+    ],
+
     // Topologi untuk dashboard (api/status.php), diambil dari inventory/hosts.ini.
     // Tambah web4/db4 di inventory → otomatis muncul di dashboard setelah site.yml.
     'vip' => '{{ vip_address }}',

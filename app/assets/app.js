@@ -1,7 +1,10 @@
 /*
  * Dashboard GCS SAR — logika tampilan.
- *   - tiap ±1 detik: GET api/status.php lewat VIP → perbarui ringkasan, grafik, status server, peta, data masuk
+ *   - tiap ±1 detik: GET api/status.php lewat VIP → perbarui ringkasan, grafik, status server, peta, data masuk.
+ *     Tab yang tersembunyi berhenti bertanya (kecuali suara peringatan menyala)
  *   - bandingkan dengan kondisi sebelumnya → catat kejadian (VIP pindah, web mati, database utama berganti, ...)
+ *   - peringatan drone: hilang kontak, baterai rendah, sinyal lemah; batasnya dari server (role app)
+ *   - peta dari berkas di web server sendiri (assets/peta), tidak butuh internet
  *   - tombol simulasi: 3 drone di browser ini mengirim POST api/telemetry.php tiap detik
  *   - "satu layar per menu": refit() memeriksa apakah isi menu muat. Kalau tidak, kelas .is-tight menyembunyikan
  *     teks detail dan merapatkan jarak; daftar kejadian/data masuk hanya menampilkan baris yang muat.
@@ -14,10 +17,15 @@
   'use strict';
 
   var POLL_MS = 1000;
-  var ACTIVE_S = 10;                               // drone dianggap aktif kalau laporan terakhir < 10 s
-  var BASE = { lat: -6.2088, lon: 106.8456 };      // posko; sama dengan titik awal tests/drone_sim.py
+  var POLL_HIDDEN_MS = 10000;                      // tab tersembunyi, hanya kalau suara peringatan menyala
+  // Batas peringatan; ditimpa nilai dari server (app_peringatan_* di role app).
+  var limits = { baterai: 20, sinyal: -85, hilang_s: 10, pantau_s: 600 };
+  var AREA = JSON.parse(document.getElementById('map').getAttribute('data-area'));   // potongan peta; null = belum dibuat
+  // Posko = titik tengah peta. Bawaannya sama dengan titik awal tests/drone_sim.py.
+  var BASE = AREA ? { lat: AREA.lat, lon: AREA.lon } : { lat: -6.2088, lon: 106.8456 };
   var SIM_MINUTES = 5;
-  var SERIES_COLORS = ['#f2a3c6', '#7fa6f7', '#9b8cf5', '#5ad1c5', '#fbbf77', '#f87171'];
+  var SERIES_COLORS = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)', 'var(--s6)'];   // app.css, per tema
+  var PAGE_TITLE = document.title;
 
   var ICONS = {
     home: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.2 2.8 11h2.7v9h5v-6h3v6h5v-9h2.7z"/></svg>',
@@ -35,6 +43,10 @@
     pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
     lb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M8.5 12.5l2.4 2.4 4.6-5"/></svg>',
     web: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>',
+    sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/></svg>',
+    moon: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.5 14.2A8.6 8.6 0 0 1 9.8 3.5a8.6 8.6 0 1 0 10.7 10.7z"/></svg>',
+    alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10.2v4M12 17h.01"/></svg>',
+    tent: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 3 20h18z"/><path d="M12 11l-4 9h8z" fill="currentColor"/></svg>',
     db: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13"/><path d="M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/></svg>'
   };
 
@@ -115,7 +127,30 @@
   }
 
   each('[data-set-mode]', function (b) {
-    b.addEventListener('click', function () { setMode(b.getAttribute('data-set-mode')); });
+    b.addEventListener('click', function () {
+      // Di HP hanya tombol Detail yang tampil: menekannya sekali lagi kembali ke Sederhana.
+      var m = b.getAttribute('data-set-mode');
+      setMode(m === 'detail' && isDetail() ? 'simple' : m);
+    });
+  });
+
+  // ------------------------------------------------------------------ tema gelap / terang (luar ruangan)
+  function isLight() { return root.getAttribute('data-tema') === 'terang'; }
+
+  function syncTheme() {
+    var b = $('btn-theme');
+    setIcon(b.firstElementChild, isLight() ? 'moon' : 'sun');
+    b.title = isLight() ? 'Mode gelap' : 'Mode terang, untuk di luar ruangan';
+    b.setAttribute('aria-label', b.title);
+    document.querySelector('meta[name="theme-color"]').content = isLight() ? '#e6e8ee' : '#2b2d33';
+  }
+
+  $('btn-theme').addEventListener('click', function () {
+    var t = isLight() ? 'gelap' : 'terang';
+    root.setAttribute('data-tema', t);
+    try { localStorage.setItem('gcs.tema', t); } catch (e) { /* berlaku sampai tab ditutup */ }
+    syncTheme();
+    drawBaseMap();
   });
 
   // ------------------------------------------------------------------ navigasi
@@ -317,34 +352,32 @@
     var colW = Math.max(18, Math.min(70, step * 0.8));
     svg.appendChild(svgEl('rect', {
       x: X(idx) - colW / 2, y: top - 10, width: colW, height: bottom - top + 14, rx: Math.min(16, colW / 2),
-      fill: 'rgba(255,255,255,0.055)', stroke: 'rgba(255,255,255,0.06)'
+      style: 'fill: rgb(var(--tint) / .055); stroke: rgb(var(--tint) / .06)'
     }));
 
     tr.names.forEach(function (nm, si) {
       var color = SERIES_COLORS[si % SERIES_COLORS.length];
       var gid = 'g-' + si;
       var grad = svgEl('linearGradient', { id: gid, x1: 0, y1: 0, x2: 0, y2: 1 });
-      grad.appendChild(svgEl('stop', { offset: '0', 'stop-color': color, 'stop-opacity': '0.55' }));
-      grad.appendChild(svgEl('stop', { offset: '1', 'stop-color': color, 'stop-opacity': '0.04' }));
+      grad.appendChild(svgEl('stop', { offset: '0', style: 'stop-color: ' + color + '; stop-opacity: var(--area)' }));
+      grad.appendChild(svgEl('stop', { offset: '1', style: 'stop-color: ' + color + '; stop-opacity: .04' }));
       defs.appendChild(grad);
       var pts = tr.series[nm].map(function (val, i) { return { x: X(i), y: Y(val) }; });
       var line = smoothPath(pts);
       svg.appendChild(svgEl('path', { d: line + ' L' + X(n - 1) + ',' + bottom + ' L' + X(0) + ',' + bottom + ' Z', fill: 'url(#' + gid + ')' }));
-      var stroke = svgEl('path', { d: line, fill: 'none', stroke: color, 'stroke-width': 2.5, 'stroke-linecap': 'round' });
-      stroke.style.filter = 'drop-shadow(0 0 6px ' + color + ')';
-      svg.appendChild(stroke);
+      svg.appendChild(svgEl('path', { d: line, class: 'chart__line', style: 'color: ' + color }));
     });
 
     // garis putus-putus "bagian adil" (total ÷ jumlah web): hanya di mode Detail
     if (isDetail()) {
       svg.appendChild(svgEl('path', {
         d: smoothPath(fair.map(function (val, i) { return { x: X(i), y: Y(val) }; })),
-        fill: 'none', stroke: 'rgba(255,255,255,0.45)', 'stroke-width': 1.5, 'stroke-dasharray': '5 6'
+        style: 'fill: none; stroke: rgb(var(--tint) / .5)', 'stroke-width': 1.5, 'stroke-dasharray': '5 6'
       }));
     }
 
     tr.names.forEach(function (nm) {
-      svg.appendChild(svgEl('circle', { cx: X(idx), cy: Y(tr.series[nm][idx]), r: 5, fill: '#3a3c43', stroke: '#fff', 'stroke-width': 2 }));
+      svg.appendChild(svgEl('circle', { cx: X(idx), cy: Y(tr.series[nm][idx]), r: 5, style: 'fill: var(--card); stroke: var(--strong)', 'stroke-width': 2 }));
     });
 
     // label waktu di bawah
@@ -442,11 +475,11 @@
     });
     var defs = svgEl('defs');
     var lg = svgEl('linearGradient', { id: id + '-l', x1: 0, y1: 0, x2: 1, y2: 0 });
-    lg.appendChild(svgEl('stop', { offset: '0', 'stop-color': '#9b8cf5', 'stop-opacity': '0.3' }));
-    lg.appendChild(svgEl('stop', { offset: '1', 'stop-color': '#f2a3c6' }));
+    lg.appendChild(svgEl('stop', { offset: '0', style: 'stop-color: var(--purple); stop-opacity: .3' }));
+    lg.appendChild(svgEl('stop', { offset: '1', style: 'stop-color: var(--pink)' }));
     var fg = svgEl('linearGradient', { id: id + '-f', x1: 0, y1: 0, x2: 0, y2: 1 });
-    fg.appendChild(svgEl('stop', { offset: '0', 'stop-color': '#c7a3f0', 'stop-opacity': '0.35' }));
-    fg.appendChild(svgEl('stop', { offset: '1', 'stop-color': '#c7a3f0', 'stop-opacity': '0' }));
+    fg.appendChild(svgEl('stop', { offset: '0', style: 'stop-color: var(--purple); stop-opacity: .3' }));
+    fg.appendChild(svgEl('stop', { offset: '1', style: 'stop-color: var(--purple); stop-opacity: 0' }));
     defs.appendChild(lg);
     defs.appendChild(fg);
     svg.appendChild(defs);
@@ -456,7 +489,8 @@
   }
 
   function renderMinis(data, tr) {
-    $('kpi-total').textContent = data.telemetry.ok ? fmt(data.telemetry.total) : '—';
+    // Tabel yang sangat besar tidak dihitung satu per satu (count_reports di api/status.php): angkanya perkiraan.
+    $('kpi-total').textContent = !data.telemetry.ok ? '—' : (data.telemetry.total_exact === false ? '±' : '') + fmt(data.telemetry.total);
     $('kpi-rate').textContent = tr.ok ? '↗ +' + fmt(tr.perMinute) + '/menit' : '';
     sparkline($('spark-total'), tr.ok ? tr.times.map(function (_, i) {
       var s = 0;
@@ -546,8 +580,9 @@
 
   function renderHero(data) {
     var webUp = data.webs.filter(function (w) { return w.state === 'UP'; }).length;
-    var active = data.telemetry.drones.filter(function (d) { return d.age_s < ACTIVE_S; }).length;
+    var active = data.telemetry.drones.filter(isActive).length;
     var problems = problemsOf(data);
+    var warnings = openAlerts();
     if (!data.db.ok || !data.db.primary || webUp === 0) {
       setHero('bad', 'Layanan terganggu',
         webUp === 0 ? 'Tidak ada server aplikasi yang sehat.' : !data.db.ok ? 'Status database tidak bisa dibaca.' : 'Tidak ada database utama.',
@@ -555,6 +590,10 @@
     } else if (problems.length) {
       setHero('warn', 'Ada gangguan, layanan tetap jalan', 'Bermasalah: ' + problems.join(', ') + '.',
         'Beban sudah dialihkan otomatis ke server yang sehat.');
+    } else if (warnings.length) {
+      setHero(warnings[0].level, 'Drone perlu perhatian',
+        warnings.slice(0, 2).map(alertText).join(' · ') + (warnings.length > 2 ? ' · +' + (warnings.length - 2) + ' lagi' : ''),
+        'Semua server normal. Klik tanda peringatan di kanan atas untuk daftarnya.');
     } else {
       var holder = holderOf(data);
       setHero('ok', 'Semua layanan normal',
@@ -740,20 +779,189 @@
     $('spot-rtt').textContent = rtt + ' ms';
   }
 
+  // ------------------------------------------------------------------ peringatan drone
+  /*
+   * Satu peringatan berlaku dari saat syaratnya terpenuhi sampai syaratnya hilang; "Mengerti" menyembunyikannya selama itu.
+   * Baterai dan sinyal padam di batas yang sedikit lebih baik dari batas menyalanya, supaya nilai yang naik turun di
+   * sekitar batas tidak memicu peringatan berulang-ulang.
+   */
+  var alerts = {};        // 'nama drone|jenis' → { id, kind, level, text, seen }
+  var troubleAt = 0;      // kapan terakhir kali layanannya sendiri yang bermasalah
+  var sound = null;       // AudioContext selama suara peringatan menyala
+  // Drone yang hilangnya sudah diketahui (ditandai "Mengerti", atau simulasi yang memang selesai): nama → detik laporan
+  // terakhirnya. Disimpan browser, supaya memuat ulang halaman tidak membunyikannya lagi.
+  var finished = {};
+  try { finished = JSON.parse(localStorage.getItem('gcs.selesai')) || {}; } catch (e) { /* penyimpanan diblokir */ }
+
+  function isActive(d) { return d.contact_s < limits.hilang_s; }
+  function alertText(a) { return a.id + ' ' + a.text; }
+
+  function markFinished(id, lastReportS) {
+    finished[id] = Math.round(lastReportS);
+    var old = Object.keys(finished).sort(function (a, b) { return finished[b] - finished[a]; }).slice(30);
+    old.forEach(function (k) { delete finished[k]; });
+    try { localStorage.setItem('gcs.selesai', JSON.stringify(finished)); } catch (e) { /* berlaku sampai tab ditutup */ }
+  }
+
+  function conditionsOf(d) {
+    var out = [];
+    var lost = !!alerts[d.drone_id + '|hilang'];
+    // Laporan yang tertahan karena database atau penjaga pintu sedang pindah bukan drone yang hilang: tunggu dulu sampai
+    // layanannya normal selama batas waktu yang sama.
+    var serviceOk = Date.now() - troubleAt > limits.hilang_s * 1000;
+    if (!isActive(d) && (lost || (serviceOk && d.contact_s < limits.pantau_s))) {
+      out.push({ kind: 'hilang', level: 'bad', text: 'hilang kontak sejak ' + d.contact });
+    }
+    if (d.contact_s < limits.pantau_s) {
+      if (d.battery !== null && d.battery < limits.baterai + (alerts[d.drone_id + '|baterai'] ? 3 : 0)) {
+        out.push({ kind: 'baterai', level: 'warn', text: 'baterai ' + d.battery + '%' });
+      }
+      if (d.rssi !== null && d.rssi < limits.sinyal + (alerts[d.drone_id + '|sinyal'] ? 5 : 0)) {
+        out.push({ kind: 'sinyal', level: 'warn', text: 'sinyal lemah ' + d.rssi + ' dBm' });
+      }
+    }
+    return out;
+  }
+
+  /** Layanannya sendiri sedang tidak bisa menyimpan laporan (tanpa mayoritas, database utama masih terlihat tetapi terkunci). */
+  function cannotStore(data) {
+    var q = data.db.quorum;
+    return !data.db.ok || !data.db.primary || (q && q.online < q.need) || !data.telemetry.ok ||
+      !data.webs.some(function (w) { return w.state === 'UP'; });
+  }
+
+  function checkAlerts(data) {
+    var tele = data.telemetry;
+    if (cannotStore(data)) { troubleAt = Date.now(); }
+    if (!tele.ok) { return; }
+    var next = {};
+    var present = {};
+    var loudest = null;
+    tele.drones.forEach(function (d) {
+      present[d.drone_id] = true;
+      var known = finished[d.drone_id] !== undefined && Date.now() / 1000 - d.contact_s <= finished[d.drone_id] + 3;
+      conditionsOf(d).forEach(function (c) {
+        var key = d.drone_id + '|' + c.kind;
+        var a = { id: d.drone_id, kind: c.kind, level: c.level, text: c.text, seen: alerts[key] ? alerts[key].seen : known };
+        next[key] = a;
+        if (alerts[key] || a.seen) { return; }
+        addEvent(a.level, alertText(a), a.kind === 'hilang' ? 'Tidak ada laporan selama ' + limits.hilang_s + ' detik.' : null);
+        if (loudest !== 'bad') { loudest = a.level; }
+      });
+    });
+    Object.keys(alerts).forEach(function (key) {
+      var a = alerts[key];
+      if (a.kind !== 'hilang' || next[key]) { return; }
+      // Tidak ada lagi di daftar dari server bukan berarti sudah melapor: peringatannya tetap sampai ditandai "Mengerti".
+      if (!present[a.id]) { next[key] = a; } else if (!a.seen) { addEvent('ok', a.id + ' melapor lagi'); }
+    });
+    alerts = next;
+    if (loudest) { beep(loudest); }
+    renderAlerts();
+  }
+
+  /** Yang belum ditandai "Mengerti", paling gawat dulu. */
+  function openAlerts() {
+    return Object.keys(alerts).map(function (k) { return alerts[k]; })
+      .filter(function (a) { return !a.seen; })
+      .sort(function (a, b) { return a.level === b.level ? (alertText(a) < alertText(b) ? -1 : 1) : a.level === 'bad' ? -1 : 1; });
+  }
+
+  function levelOf(id) {
+    return openAlerts().reduce(function (lv, a) { return a.id === id && lv !== 'bad' ? a.level : lv; }, '');
+  }
+
+  function renderAlerts() {
+    var list = openAlerts();
+    var b = $('alert');
+    var cls = 'topbtn' + (list.length ? ' is-' + list[0].level : '');
+    if (b.className !== cls) { b.className = cls; }
+    $('alert-n').textContent = list.length ? String(list.length) : '';
+    $('alert-word').textContent = list.length ? 'peringatan' : '';
+    b.title = list.length ? list.map(alertText).join(', ') : 'Tidak ada peringatan drone';
+    b.setAttribute('aria-label', list.length ? list.length + ' peringatan drone' : b.title);
+    document.title = (list.length ? '(' + list.length + ') ' : '') + PAGE_TITLE;
+  }
+
+  function dismissAlert(a) {
+    if (alerts[a.id + '|' + a.kind]) { alerts[a.id + '|' + a.kind].seen = true; }
+    var d = a.kind === 'hilang' && droneById(a.id);
+    if (d) { markFinished(a.id, Date.now() / 1000 - d.contact_s); }
+    if (lastData) { redrawDrones(lastData); }
+  }
+
+  /** Nada pendek dari browser sendiri (tanpa berkas suara): dua untuk peringatan, tiga yang lebih tinggi untuk hilang kontak. */
+  function beep(level) {
+    if (!sound) { return; }
+    for (var i = 0; i < (level === 'bad' ? 3 : 2); i++) {
+      var osc = sound.createOscillator();
+      var gain = sound.createGain();
+      var at = sound.currentTime + i * 0.22;
+      osc.frequency.value = level === 'bad' ? 880 : 620;
+      gain.gain.value = 0.25;
+      osc.connect(gain);
+      gain.connect(sound.destination);
+      osc.start(at);
+      osc.stop(at + 0.14);
+    }
+  }
+
+  // Browser baru mengizinkan suara setelah pengguna menekan sesuatu, jadi setelah halaman dimuat ulang suaranya mati lagi.
+  function toggleSound() {
+    if (sound) { sound.close(); sound = null; } else { sound = new window.AudioContext(); beep('warn'); }
+    refreshPop();
+  }
+
+  $('alert').addEventListener('click', function () {
+    togglePop($('alert'), 'alert', function () {
+      var list = openAlerts();
+      return {
+        title: 'Peringatan drone',
+        lines: list.length ? [] : ['Tidak ada. Yang dipantau: baterai di bawah ' + limits.baterai + '%, sinyal di bawah ' + limits.sinyal +
+          ' dBm, dan drone yang ' + limits.hilang_s + ' detik tidak melapor.'],
+        list: list.map(function (a) {
+          return { level: a.level, name: a.id, text: a.text, label: 'Mengerti', run: function () { dismissAlert(a); } };
+        }),
+        actions: [{ label: sound ? 'Matikan suara' : 'Nyalakan suara', run: toggleSound }]
+      };
+    });
+  });
+
   // ------------------------------------------------------------------ peta
   var markers = {};
   var trails = {};
   var fittedOnce = false;
   var query = '';
+  var baseLayer = null;
+
+  /** Peta dasar digambar browser dari satu berkas di web server lab; yang diambil hanya potongan yang sedang dilihat. */
+  function drawBaseMap() {
+    if (!map || !AREA || !window.protomapsL) { return; }
+    if (baseLayer) { map.removeLayer(baseLayer); }
+    baseLayer = window.protomapsL.leafletLayer({
+      url: 'assets/peta/area.pmtiles?v=' + [AREA.data, AREA.lat, AREA.lon, AREA.km].join('_'),   // lokasi lain = alamat lain
+      flavor: isLight() ? 'light' : 'dark',
+      lang: 'id',
+      maxDataZoom: AREA.zoom,
+      maxZoom: 19,
+      noWrap: true,
+      bounds: [[AREA.selatan, AREA.barat], [AREA.utara, AREA.timur]],
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://protomaps.com">Protomaps</a>'
+    }).addTo(map);
+  }
 
   if (window.L) {
-    map = L.map('map', { zoomControl: true }).setView([BASE.lat, BASE.lon], 15);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-    }).addTo(map);
+    map = L.map('map', { zoomControl: true, minZoom: 10, maxZoom: 19 }).setView([BASE.lat, BASE.lon], 15);
+    drawBaseMap();
+    if (AREA) {
+      // Garis batas: di luar kotak ini petanya kosong, tetapi drone tetap terlihat.
+      L.rectangle([[AREA.selatan, AREA.barat], [AREA.utara, AREA.timur]],
+        { fill: false, weight: 1.5, dashArray: '6 6', interactive: false, className: 'map__edge' }).addTo(map);
+    } else {
+      map.attributionControl.addAttribution('Peta belum dibuat: scripts/peta.sh');
+    }
     L.marker([BASE.lat, BASE.lon], {
-      icon: L.divIcon({ className: 'drone-icon', html: el('span', 'base-pin', '⛺'), iconSize: null, iconAnchor: [11, 11] })
+      icon: L.divIcon({ className: 'drone-icon', html: iconEl('tent', 'base-pin'), iconSize: null, iconAnchor: [13, 13] })
     }).addTo(map).bindTooltip('Posko (titik awal drone)');
     // ukuran peta ikut berubah saat jendela/HP diputar: beri tahu Leaflet
     if (window.ResizeObserver) { new ResizeObserver(function () { map.invalidateSize(); }).observe($('map')); }
@@ -763,10 +971,18 @@
 
   function matches(id) { return query === '' || id.toLowerCase().indexOf(query) >= 0; }
 
+  /**
+   * Pusatkan ke drone yang dicari, atau yang sedang terbang dan yang perlu perhatian. Kalau tidak ada, ke posisi terakhir
+   * drone lain yang masih di dalam peta: satu posisi lama yang jauh tidak boleh membuat seluruh peta mengecil.
+   */
   function fitMap(tele) {
     if (!map || !tele) { return; }
-    var pts = [[BASE.lat, BASE.lon]];
-    tele.drones.forEach(function (d) { if (matches(d.drone_id)) { pts.push([d.lat, d.lon]); } });
+    var found = tele.drones.filter(function (d) { return matches(d.drone_id); });
+    var now = query ? found : found.filter(function (d) { return isActive(d) || levelOf(d.drone_id); });
+    if (!now.length) {
+      now = found.filter(function (d) { return !AREA || (d.lat > AREA.selatan && d.lat < AREA.utara && d.lon > AREA.barat && d.lon < AREA.timur); });
+    }
+    var pts = [[BASE.lat, BASE.lon]].concat(now.map(function (d) { return [d.lat, d.lon]; }));
     if (pts.length > 1) { map.fitBounds(pts, { padding: [40, 40], maxZoom: 17 }); }
   }
 
@@ -777,9 +993,12 @@
       var id = d.drone_id;
       seen[id] = true;
       var color = colorOf(id);
-      var stale = d.age_s >= ACTIVE_S;
+      var stale = !isActive(d);
+      var level = levelOf(id);
       if (!markers[id]) {
         var pin = el('span', 'drone-pin');
+        pin.setAttribute('data-pop-key', 'pin:' + id);
+        pin.addEventListener('click', function () { togglePop(pin, 'pin:' + id, function () { return dronePop(id); }); });
         var dot = el('span', 'drone-pin__dot');
         dot.style.background = color;
         pin.appendChild(dot);
@@ -791,6 +1010,8 @@
       }
       markers[id].marker.setLatLng([d.lat, d.lon]);
       markers[id].pin.classList.toggle('is-stale', stale);
+      markers[id].pin.classList.toggle('is-warn', level === 'warn');
+      markers[id].pin.classList.toggle('is-bad', level === 'bad');
       markers[id].pin.classList.toggle('is-dim', !matches(id));
       var pts = tele.trails[id] || [];
       if (!trails[id]) {
@@ -813,54 +1034,127 @@
     }
   }
 
-  function meterBlock(label, value, pct, low) {
+  function droneById(id) {
+    return lastData ? lastData.telemetry.drones.filter(function (d) { return d.drone_id === id; })[0] : undefined;
+  }
+
+  /** Isi kotak penjelasan satu drone, dari kartu maupun dari peta. */
+  function dronePop(id) {
+    var d = droneById(id);
+    if (!d) { return null; }
+    var url = 'api/jejak.php?drone=' + encodeURIComponent(id) + '&format=';
+    return {
+      title: id + ' · ' + (isActive(d) ? 'aktif' : ago(d.contact_s) + ' lalu'),
+      meta: 'Laporan terakhir ' + d.time + ' · diterima ' + (d.served_by || '—') + ', disimpan ' + (d.db_node || '—'),
+      lines: [
+        'Posisi ' + d.lat.toFixed(5) + ', ' + d.lon.toFixed(5),
+        'Baterai ' + (d.battery === null ? '—' : d.battery + '%') + ' · sinyal ' + (d.rssi === null ? '—' : d.rssi + ' dBm')
+      ],
+      actions: [
+        { label: 'Unduh jejak GPX', href: url + 'gpx' },
+        { label: 'CSV', href: url + 'csv' }
+      ]
+    };
+  }
+
+  function meterBlock(label) {
     var box = el('div');
     box.appendChild(document.createTextNode(label + ' '));
-    box.appendChild(el('b', '', value));
-    var meter = el('div', 'meter' + (low ? ' is-low' : ''));
-    var fill = el('i');
-    fill.style.width = pct + '%';
-    meter.appendChild(fill);
+    box.appendChild(el('b'));
+    var meter = el('div', 'meter');
+    meter.appendChild(el('i'));
     box.appendChild(meter);
     return box;
   }
 
+  function setMeter(box, value, pct, low) {
+    box.children[0].textContent = value;
+    box.children[1].className = 'meter' + (low ? ' is-low' : '');
+    box.children[1].firstChild.style.width = pct + '%';
+  }
+
+  var cards = {};   // nama drone → kartunya. Kartu dipakai ulang, supaya klik dan fokus tidak hilang saat isinya diperbarui.
+
+  function droneCard(id) {
+    var li = el('li');
+    var b = el('button', 'drone');
+    b.type = 'button';
+    b.setAttribute('data-pop-key', 'drone:' + id);
+    b.addEventListener('click', function () { togglePop(b, 'drone:' + id, function () { return dronePop(id); }); });
+    var top = el('span', 'drone__top');
+    var sw = el('span', 'drone__swatch');
+    sw.style.background = colorOf(id);
+    top.appendChild(sw);
+    top.appendChild(el('span', 'drone__name', id));
+    top.appendChild(el('span', 'drone__bat'));
+    top.appendChild(el('span', 'pill drone__state'));
+    b.appendChild(top);
+    var meters = el('span', 'drone__meters');
+    meters.appendChild(meterBlock('Baterai'));
+    meters.appendChild(meterBlock('Sinyal'));
+    b.appendChild(meters);
+    b.appendChild(el('span', 'drone__route d-only'));
+    li.appendChild(b);
+    return li;
+  }
+
   function updateDrones(tele) {
     var list = $('drone-list');
-    clear(list);
-    var active = tele.ok ? tele.drones.filter(function (d) { return d.age_s < ACTIVE_S; }).length : 0;
+    var active = tele.ok ? tele.drones.filter(isActive).length : 0;
     $('drone-count').textContent = !tele.ok || tele.drones.length === 0 ? '' : active ? active + ' aktif' : tele.drones.length + ' drone';
-    if (!tele.ok) {
-      list.appendChild(el('li', 'empty', 'Data drone tidak bisa dibaca dari database.'));
-      return;
-    }
-    var shown = tele.drones.filter(function (d) { return matches(d.drone_id); });
+    var shown = tele.ok ? tele.drones.filter(function (d) { return matches(d.drone_id); }) : [];
     if (shown.length === 0) {
-      list.appendChild(el('li', 'empty', tele.drones.length ? 'Tidak ada drone yang cocok dengan pencarian.' : 'Belum ada drone. Tekan tombol luncurkan.'));
+      cards = {};
+      clear(list);
+      list.appendChild(el('li', 'empty', !tele.ok ? 'Data drone tidak bisa dibaca dari database.'
+        : tele.drones.length ? 'Tidak ada drone yang cocok dengan pencarian.' : 'Belum ada drone. Tekan tombol luncurkan.'));
       return;
     }
-    // Yang tampil hanya satu baris kartu (sisanya tetap terlihat di peta); urutan = laporan terbaru dulu.
-    shown.forEach(function (d) {
-      var stale = d.age_s >= ACTIVE_S;
-      var li = el('li', 'drone' + (stale ? ' is-stale' : ''));
-      li.title = d.drone_id + ' · baterai ' + (d.battery === null ? '—' : d.battery + '%') + ' · sinyal ' +
-        (d.rssi === null ? '—' : d.rssi + ' dBm') + ' · diterima ' + (d.served_by || '—') + ', disimpan ' + (d.db_node || '—');
-      var top = el('div', 'drone__top');
-      var sw = el('span', 'drone__swatch');
-      sw.style.background = colorOf(d.drone_id);
-      top.appendChild(sw);
-      top.appendChild(el('span', 'drone__name', d.drone_id));
-      top.appendChild(el('span', 'drone__bat', d.battery === null ? '' : d.battery + '%'));
-      top.appendChild(el('span', 'pill drone__state ' + (stale ? 'pill--idle' : 'pill--ok'), stale ? ago(d.age_s) + ' lalu' : 'Aktif'));
-      li.appendChild(top);
-      var meters = el('div', 'drone__meters');
-      meters.appendChild(meterBlock('Baterai', d.battery === null ? '—' : d.battery + '%', d.battery || 0, d.battery !== null && d.battery < 20));
-      meters.appendChild(meterBlock('Sinyal', d.rssi === null ? '—' : d.rssi + ' dBm',
-        d.rssi === null ? 0 : Math.max(0, Math.min(100, (d.rssi + 100) * 2)), false));
-      li.appendChild(meters);
-      li.appendChild(el('div', 'drone__route d-only', 'Diterima ' + (d.served_by || '—') + ' · disimpan ' + (d.db_node || '—')));
-      list.appendChild(li);
+    // Yang tampil hanya satu baris kartu, jadi yang perlu perhatian di depan, lalu yang aktif urut nama (supaya tidak
+    // berpindah-pindah), lalu sisanya dari yang terakhir melapor.
+    var rank = {};
+    shown.forEach(function (d, i) { rank[d.drone_id] = [{ bad: 0, warn: 1 }[levelOf(d.drone_id)], isActive(d) ? 2 : 3, i]; });
+    shown.sort(function (a, b) {
+      var x = rank[a.drone_id];
+      var y = rank[b.drone_id];
+      var ax = x[0] === undefined ? x[1] : x[0];
+      var ay = y[0] === undefined ? y[1] : y[0];
+      return ax !== ay ? ax - ay : ax === 3 ? x[2] - y[2] : a.drone_id < b.drone_id ? -1 : 1;
     });
+    var seen = {};
+    each('#drone-list > .empty', function (e) { list.removeChild(e); });
+    shown.forEach(function (d, i) {
+      var id = d.drone_id;
+      var li = cards[id] || (cards[id] = droneCard(id));
+      seen[id] = true;
+      var level = levelOf(id);
+      var active = isActive(d);
+      var b = li.firstChild;
+      b.className = 'drone' + (level ? ' is-' + level : active ? '' : ' is-stale');
+      b.title = 'Klik untuk rincian dan unduh jejak';
+      var top = b.children[0];
+      top.children[2].textContent = d.battery === null ? '' : d.battery + '%';
+      top.children[3].className = 'pill drone__state pill--' + (level || (active ? 'ok' : 'idle'));
+      top.children[3].textContent = active ? (level ? 'Perhatian' : 'Aktif') : (level === 'bad' ? 'Hilang ' : '') + ago(d.contact_s) + (level === 'bad' ? '' : ' lalu');
+      setMeter(b.children[1].children[0], d.battery === null ? '—' : d.battery + '%', d.battery || 0, d.battery !== null && d.battery < limits.baterai);
+      setMeter(b.children[1].children[1], d.rssi === null ? '—' : d.rssi + ' dBm',
+        d.rssi === null ? 0 : Math.max(0, Math.min(100, (d.rssi + 100) * 2)), d.rssi !== null && d.rssi < limits.sinyal);
+      b.children[2].textContent = 'Diterima ' + (d.served_by || '—') + ' · disimpan ' + (d.db_node || '—');
+      if (list.children[i] !== li) { list.insertBefore(li, list.children[i] || null); }
+    });
+    Object.keys(cards).forEach(function (id) {
+      if (!seen[id]) { list.removeChild(cards[id]); delete cards[id]; }
+    });
+  }
+
+  /** Semua tempat yang menampilkan keadaan drone. */
+  function redrawDrones(data) {
+    renderAlerts();
+    renderHero(data);
+    updateMap(data.telemetry);
+    updateDrones(data.telemetry);
+    refreshPop();
+    refit();
   }
 
   $('btn-fit').addEventListener('click', function () { if (lastData) { fitMap(lastData.telemetry); } });
@@ -994,7 +1288,7 @@
     }
 
     cur.telemetry.drones.forEach(function (d) {
-      if (!knownDrones[d.drone_id] && d.age_s < ACTIVE_S) {
+      if (!knownDrones[d.drone_id] && isActive(d)) {
         addEvent('info', 'Drone ' + d.drone_id + ' mulai melapor');
       }
       knownDrones[d.drone_id] = true;
@@ -1265,6 +1559,9 @@
   setInterval(function () { if (ujiPanelOpen()) { ujiCheck(); } }, 2000);
 
   // ------------------------------------------------------------------ polling status
+  var polling = false;
+  var pollTimer = null;
+  var hiddenAt = null;      // sejak kapan tab ini tersembunyi
   var prev = null;
   var failSince = null;
   var statsLinksDone = false;
@@ -1290,17 +1587,35 @@
     $('rail-stats').href = 'http://' + holder.ip + ':' + holder.stats_port + '/stats';
   }
 
-  function onData(data, rtt) {
+  /**
+   * Tiap web server menyimpan jawabannya ±1 detik (api/status.php), jadi web yang berbeda bisa menjawab dengan isi yang
+   * umurnya berbeda. Isi yang dibaca lebih dulu dari yang sudah tampil dibuang supaya drone dan status server tidak mundur;
+   * yang dipakai dari jawaban itu hanya jalurnya. Selisih di atas 5 detik berarti jam servernya yang salah: terima saja.
+   */
+  function newest(data) {
+    if (!lastData || data.data_ms >= lastData.data_ms || lastData.data_ms - data.data_ms > 5000) { return data; }
+    return Object.assign({}, lastData, {
+      served_by: data.served_by,
+      via_lb: data.via_lb,
+      lbs: lastData.lbs.map(function (lb) { return Object.assign({}, lb, { vip: lb.name === data.via_lb }); })
+    });
+  }
+
+  function onData(answer, rtt) {
+    var data = newest(answer);
+    if (data.peringatan) { limits = data.peringatan; }
     rttHistory.push(rtt);
     if (rttHistory.length > 40) { rttHistory.shift(); }
     if (failSince !== null) {
       addEvent('ok', 'Kontak pulih', 'Setelah ' + ((Date.now() - failSince) / 1000).toFixed(1).replace('.', ',') + ' detik tanpa jawaban.');
       failSince = null;
+      troubleAt = Date.now();
     }
     var tr = traffic(data);
     lastData = data;
     lastTraffic = tr;
     diffEvents(prev, data);
+    checkAlerts(data);
     renderHero(data);
     renderLegend(tr);
     renderChart();
@@ -1330,7 +1645,19 @@
     refit();
   }
 
+  /** Pertanyaan berikutnya. Tab yang tersembunyi berhenti, kecuali suara peringatan menyala. */
+  function schedule(ms) {
+    clearTimeout(pollTimer);
+    if (document.hidden) {
+      if (!sound) { return; }
+      ms = POLL_HIDDEN_MS;
+    }
+    pollTimer = setTimeout(poll, ms);
+  }
+
   function poll() {
+    if (polling) { return; }
+    polling = true;
     var started = Date.now();
     var ctrl = window.AbortController ? new AbortController() : null;
     var timer = setTimeout(function () { if (ctrl) { ctrl.abort(); } }, 3500);
@@ -1351,9 +1678,24 @@
         if (window.console) { console.error(err); }
       })
       .then(function () {
-        setTimeout(poll, Math.max(0, POLL_MS - (Date.now() - started)));
+        polling = false;
+        schedule(Math.max(0, POLL_MS - (Date.now() - started)));
       });
   }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      hiddenAt = Date.now();
+      schedule(0);
+      return;
+    }
+    var away = hiddenAt === null ? 0 : (Date.now() - hiddenAt) / 1000;
+    if (away > 30 && !sound) {
+      addEvent('info', 'Tab dibuka lagi', 'Selama ' + ago(away) + ' tersembunyi dashboard tidak bertanya ke server.');
+    }
+    clearTimeout(pollTimer);
+    poll();
+  });
 
   // ------------------------------------------------------------------ simulasi drone di browser
   // Pola pencarian "kotak melebar" (expanding square), pola standar SAR: sisi 1, 1, 2, 2, 3, 3, ...
@@ -1542,6 +1884,7 @@
   function simFinish() {
     clearInterval(sim.timer);
     sim.draining = false;
+    sim.drones.forEach(function (d) { markFinished(d.id, Date.now() / 1000); });
     var lost = simQueued();
     simStatus(sim.reason + ' · ' + fmt(sim.sent) + ' tersimpan' + (lost ? ' · ' + fmt(lost) + ' tidak terkirim' : ''));
     addEvent(lost ? 'warn' : 'info', sim.reason,
@@ -1557,13 +1900,52 @@
   // ------------------------------------------------------------------ popover penjelasan
   var pop = { key: null, anchor: null, get: null };
 
+  /** Bangun ulang satu bagian hanya kalau isinya berubah: tombol yang diganti di tengah klik membuat kliknya hilang. */
+  function fillPart(id, content, build) {
+    var box = $(id);
+    var key = JSON.stringify(content);
+    if (box.getAttribute('data-key') === key) { return; }
+    box.setAttribute('data-key', key);
+    clear(box);
+    build(box);
+  }
+
+  function popButton(a) {
+    var b = el(a.href ? 'a' : 'button', 'btn btn--ghost', a.label);
+    if (a.href) { b.href = a.href; b.setAttribute('download', ''); } else { b.type = 'button'; b.addEventListener('click', a.run); }
+    return b;
+  }
+
+  /** c: title, meta, lines, analogy (teks); list: [{level, name, text, label, run}]; actions: [{label, href | run}]. */
   function fillPop(c) {
     $('pop-title').textContent = c.title;
-    var body = $('pop-body');
-    clear(body);
-    if (c.meta) { body.appendChild(el('p', 'pop__meta', c.meta)); }
-    (c.lines || []).forEach(function (t) { if (t) { body.appendChild(el('p', '', t)); } });
-    if (c.analogy) { body.appendChild(el('em', '', c.analogy)); }
+    fillPart('pop-body', [c.meta, c.lines, c.analogy], function (body) {
+      if (c.meta) { body.appendChild(el('p', 'pop__meta', c.meta)); }
+      (c.lines || []).forEach(function (t) { if (t) { body.appendChild(el('p', '', t)); } });
+      if (c.analogy) { body.appendChild(el('em', '', c.analogy)); }
+    });
+    fillPart('pop-list', c.list || [], function (box) {
+      (c.list || []).forEach(function (a) {
+        var li = el('li', 'is-' + a.level);
+        li.appendChild(el('i'));
+        var txt = el('span');
+        txt.appendChild(el('b', '', a.name));
+        txt.appendChild(document.createTextNode(' ' + a.text));
+        li.appendChild(txt);
+        li.appendChild(popButton(a));
+        box.appendChild(li);
+      });
+    });
+    fillPart('pop-acts', c.actions || [], function (box) {
+      (c.actions || []).forEach(function (a) { box.appendChild(popButton(a)); });
+    });
+  }
+
+  /** Elemen pemilik kotak penjelasan. Dicari dengan perbandingan, bukan selector: nama drone bisa berisi tanda kutip. */
+  function popAnchor(key) {
+    return Array.prototype.filter.call(document.querySelectorAll('[data-pop-key]'), function (e) {
+      return e.getAttribute('data-pop-key') === key;
+    })[0];
   }
 
   function togglePop(anchor, key, get) {
@@ -1582,7 +1964,7 @@
 
   function refreshPop() {
     if (!pop.key) { return; }
-    var anchor = document.querySelector('[data-pop-key="' + pop.key + '"]');
+    var anchor = popAnchor(pop.key);
     var c = anchor ? pop.get() : null;
     if (!c) { closePop(); return; }
     pop.anchor = anchor;
@@ -1617,7 +1999,9 @@
 
   $('pop-close').addEventListener('click', closePop);
   document.addEventListener('click', function (e) {
-    if (pop.key && !e.target.closest('#pop') && !e.target.closest('[data-pop-key]')) { closePop(); }
+    // composedPath: tombol di dalam kotak bisa sudah dibuang dari halaman oleh kliknya sendiri.
+    var inside = e.composedPath().some(function (n) { return n.id === 'pop' || (n.hasAttribute && n.hasAttribute('data-pop-key')); });
+    if (pop.key && !inside) { closePop(); }
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closePop(); } });
 
@@ -1656,12 +2040,17 @@
       fitBox($('side'));
       fitList($('events'), $('events').children);
       fitList($('stream-box'), $('stream').children);
+      // Kartu drone di luar baris yang terlihat tidak boleh kebagian fokus tombol Tab.
+      var end = $('drone-list').getBoundingClientRect().bottom - 4;
+      each('.drone', function (b) { b.tabIndex = b.getBoundingClientRect().top < end ? 0 : -1; });
       placePop();
     });
   }
   window.addEventListener('resize', refit);
 
   syncModeButtons();
+  syncTheme();
+  renderAlerts();
   show(viewFromHash());
   poll();
 }());

@@ -2,3 +2,11 @@
 # Node yang sedang dikeluarkan (scale-in.yml mengisinya dengan remove_nodes). Node ini tidak ditulis ke daftar
 # web/DB di config.php, jadi dashboard tidak lagi menampilkannya walaupun barisnya belum dikomentari di hosts.ini.
 app_exclude_nodes: []
+
+# Peringatan drone di dashboard: baterai di bawah sekian persen, sinyal di bawah sekian dBm, tidak melapor sekian detik.
+app_peringatan_baterai: 20
+app_peringatan_sinyal: -85
+app_peringatan_hilang_s: 10
+# Drone yang sudah tidak melapor selama ini dianggap selesai terbang, bukan hilang. Tanpa batas ini, setiap drone yang
+# pernah terbang akan tercatat hilang selamanya.
+app_peringatan_pantau_s: 600

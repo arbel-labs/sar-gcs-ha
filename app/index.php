@@ -11,24 +11,31 @@ declare(strict_types=1);
  *
  * Tombol "Uji failover" tidak mematikan apa pun dari sini: browser meminta layanan uji di ctrl (role uji_api)
  * menjalankan systemctl lewat SSH. Kalau layanan itu tidak bisa dihubungi, tab menampilkan perintah terminal.
+ *
+ * Halaman ini tidak memuat apa pun dari luar lab, termasuk petanya (assets/peta, dibuat scripts/peta.sh).
  */
+
+/** Alamat berkas ditambah sidik isinya: berubah hanya kalau isinya berubah, dan sama di semua web server. */
 function asset(string $path): string
 {
     $file = __DIR__ . '/' . $path;
-    return $path . '?v=' . (is_file($file) ? filemtime($file) : '0');
+    return $path . '?v=' . (is_file($file) ? substr((string) md5_file($file), 0, 8) : '0');
 }
+
+$areaFile = __DIR__ . '/assets/peta/area.json';
+$area = is_file($areaFile) ? json_encode(json_decode((string) file_get_contents($areaFile))) : 'null';
 ?>
 <!doctype html>
-<html lang="id" data-mode="simple">
+<html lang="id" data-mode="simple" data-tema="gelap">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#2b2d33">
 <title>GCS SAR — Pusat Kendali</title>
 <link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="<?= asset('assets/app.css') ?>">
-<script>try { if (localStorage.getItem('gcs.mode') === 'detail') { document.documentElement.setAttribute('data-mode', 'detail'); } } catch (e) {}</script>
+<script>try { if (localStorage.getItem('gcs.mode') === 'detail') { document.documentElement.setAttribute('data-mode', 'detail'); } if (localStorage.getItem('gcs.tema') === 'terang') { document.documentElement.setAttribute('data-tema', 'terang'); } } catch (e) {}</script>
 </head>
 <body>
 <div class="shell" id="shell" data-view="home">
@@ -66,6 +73,8 @@ function asset(string $path): string
           <button type="button" data-set-mode="simple" aria-pressed="true" title="Teks singkat saja">Sederhana</button>
           <button type="button" data-set-mode="detail" aria-pressed="false" title="Tambah keterangan teknis">Detail</button>
         </div>
+        <button type="button" class="topbtn" id="btn-theme"><span data-icon="sun"></span></button>
+        <button type="button" class="topbtn" id="alert" data-pop-key="alert"><span data-icon="alert"></span><span id="alert-n"></span><span class="topbtn__word" id="alert-word"></span></button>
         <div class="conn" id="conn" title="Menghubungkan…">
           <span class="conn__dot"></span>
           <span class="conn__text" id="conn-text">menghubungkan</span>
@@ -147,14 +156,14 @@ function asset(string $path): string
         <div class="card__head">
           <div class="card__title">
             <h2>Peta drone <span class="count" id="drone-count"></span></h2>
-            <p class="muted d-only">Garis = jejak terbang, ⛺ = posko. Simulasi terbang pola pencarian "kotak melebar" selama 5 menit.</p>
+            <p class="muted d-only">Garis = jejak terbang. Klik drone untuk rincian dan unduh jejaknya. Peta tersimpan di server lab, jadi tidak butuh internet.</p>
           </div>
           <div class="card__actions">
             <button type="button" class="btn btn--ghost" id="btn-fit" aria-label="Pusatkan peta" title="Pusatkan peta ke semua drone"><span data-icon="target"></span><span class="btn__label">Pusatkan</span></button>
             <button type="button" class="btn btn--accent" id="btn-sim-map" aria-label="Luncurkan / hentikan drone simulasi"><span data-icon="play"></span><span class="btn__label sim-label">Luncurkan drone simulasi</span></button>
           </div>
         </div>
-        <div class="map-wrap"><div id="map" class="map" role="img" aria-label="Peta posisi drone"></div></div>
+        <div class="map-wrap"><div id="map" class="map" role="img" aria-label="Peta posisi drone" data-area="<?= htmlspecialchars((string) $area, ENT_QUOTES) ?>"></div></div>
         <p class="sim-status" id="sim-text" hidden></p>
         <ul class="drones" id="drone-list"></ul>
       </div>
@@ -201,7 +210,7 @@ function asset(string $path): string
         <ol class="flow">
           <li>
             <button type="button" class="step" data-explain>
-              <span class="step__num">1</span>
+              <span class="step__num" aria-hidden="true">1</span>
               <span class="avatar avatar--vip"><span data-icon="pin"></span></span>
               <strong>Alamat tunggal (VIP)</strong>
               <span class="step__short">Satu alamat tetap untuk semua drone.</span>
@@ -211,7 +220,7 @@ function asset(string $path): string
           </li>
           <li>
             <button type="button" class="step" data-explain>
-              <span class="step__num">2</span>
+              <span class="step__num" aria-hidden="true">2</span>
               <span class="avatar avatar--lb"><span data-icon="lb"></span></span>
               <strong>Penjaga pintu</strong>
               <span class="step__short">Membagi laporan ke server yang sehat.</span>
@@ -221,7 +230,7 @@ function asset(string $path): string
           </li>
           <li>
             <button type="button" class="step" data-explain>
-              <span class="step__num">3</span>
+              <span class="step__num" aria-hidden="true">3</span>
               <span class="avatar avatar--web"><span data-icon="web"></span></span>
               <strong>Server aplikasi</strong>
               <span class="step__short">Server kembar: satu mati, yang lain melayani.</span>
@@ -231,7 +240,7 @@ function asset(string $path): string
           </li>
           <li>
             <button type="button" class="step" data-explain>
-              <span class="step__num">4</span>
+              <span class="step__num" aria-hidden="true">4</span>
               <span class="avatar avatar--db"><span data-icon="db"></span></span>
               <strong>Database</strong>
               <span class="step__short">Data disalin ke beberapa server.</span>
@@ -336,10 +345,13 @@ function asset(string $path): string
     <button type="button" class="pop__close" id="pop-close" aria-label="Tutup">×</button>
   </div>
   <div class="pop__body" id="pop-body"></div>
+  <ul class="pop__list" id="pop-list"></ul>
+  <div class="pop__acts" id="pop-acts"></div>
 </div>
 
 <noscript><p class="noscript">Dashboard ini butuh JavaScript.</p></noscript>
 <script src="assets/vendor/leaflet/leaflet.js"></script>
+<script src="assets/vendor/protomaps-leaflet/protomaps-leaflet.js"></script>
 <script src="<?= asset('assets/app.js') ?>"></script>
 </body>
 </html>
