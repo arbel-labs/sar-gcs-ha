@@ -14,7 +14,8 @@
 # Pengaman: node seed (grup db_bootstrap) tidak boleh dikeluarkan, minimal tersisa 2 web dan 3 DB.
 #
 # Yang dibersihkan: anggota cluster (removeInstance), backend HAProxy, daftar node dashboard (config.php di web
-# yang tersisa), daftar node tombol Uji failover (/etc/uji-api.json di ctrl), dan daftar node DB untuk backup.
+# yang tersisa), daftar node tombol Uji failover (/etc/uji-api.json di ctrl), daftar node DB untuk backup, dan
+# catatan MySQL Router-nya di cluster.
 
 - name: Periksa daftar node yang dikeluarkan
   hosts: controller
@@ -73,6 +74,26 @@
       ansible.builtin.include_role:
         name: app
       when: inventory_hostname not in scale_in_list
+
+- name: Hapus catatan MySQL Router milik web server yang dikeluarkan
+  hosts: controller
+  gather_facts: false
+  vars:
+    router_exclude_nodes: "{{ (remove_nodes | default('')).split(',') | map('trim') | select | list }}"
+  tasks:
+    - name: Catatan Router di metadata cluster
+      ansible.builtin.include_role:
+        name: innodb_cluster
+        tasks_from: router_cleanup
+
+    # Tanpa ini, web server yang nanti ditambahkan lagi memakai Router dengan catatan yang sudah dihapus.
+    - name: Router di web server itu harus bootstrap ulang kalau nanti dipakai lagi
+      ansible.builtin.include_role:
+        name: mysql_router
+        tasks_from: lepas
+      loop: "{{ router_exclude_nodes | intersect(groups['webservers']) }}"
+      loop_control:
+        loop_var: router_node
 
 - name: Perbarui daftar node tombol Uji failover dan backup
   hosts: controller

@@ -1,0 +1,15 @@
+---
+# Dipanggil site.yml setelah role mysql_router, dan scale-in.yml dengan router_exclude_nodes.
+- name: Hapus sisa akun dan catatan MySQL Router
+  ansible.builtin.command:
+    argv: [timeout, "{{ innodb_cluster_timeout }}", mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/router_cleanup.js"]
+  environment: "{{ innodb_cluster_env | combine({'JL_WEBS': router_cleanup_webs | join(',')}) }}"
+  vars:
+    router_cleanup_webs: "{{ groups['webservers'] | difference(router_exclude_nodes | default([])) }}"
+  register: ic_router_sisa
+  changed_when: "'[CHANGED]' in ic_router_sisa.stdout"
+  failed_when: ic_router_sisa.rc != 0 or '[FATAL]' in ic_router_sisa.stdout
+
+- name: Hasil pembersihan Router
+  ansible.builtin.debug:
+    msg: "{{ ic_router_sisa.stdout_lines | select('match', '^\\[') | list }}"

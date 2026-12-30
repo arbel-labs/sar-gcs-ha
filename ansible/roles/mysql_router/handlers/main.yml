@@ -1,5 +1,8 @@
 ---
+# Satu web server demi satu. Router baru dianggap menyala setelah siap menerima sambungan (Type=notify), jadi selalu ada
+# web server lain yang bisa menyimpan laporan.
 - name: Restart mysqlrouter
   ansible.builtin.systemd:
     name: mysqlrouter
     state: restarted
+  throttle: 1

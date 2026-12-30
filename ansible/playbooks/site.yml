@@ -50,6 +50,18 @@
     - role: app
       tags: [web, app]
 
+- name: Hapus sisa akun MySQL Router lama
+  hosts: controller
+  gather_facts: false
+  tasks:
+    - name: Akun dan catatan Router yang tidak dipakai lagi
+      ansible.builtin.include_role:
+        name: innodb_cluster
+        tasks_from: router_cleanup
+        apply:
+          tags: [router]
+      tags: [router]
+
 - name: Load balancer (satu per satu supaya tidak mati bersamaan)
   hosts: loadbalancers
   become: true

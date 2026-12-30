@@ -8,16 +8,24 @@
     update_cache: true
     cache_valid_time: 3600
 
+# Akunnya dibuat dari ctrl (role innodb_cluster) dan dipakai untuk bootstrap sekaligus untuk bekerja, jadi password admin
+# cluster tidak pernah sampai ke web server. Password dibaca mysqlrouter dari stdin (sekali untuk masuk, sekali untuk
+# --account), bukan argumen: argumen perintah terlihat oleh semua user di node itu lewat `ps`.
+# --disable-rest: REST API Router (port 8443, terbuka ke jaringan) tidak dipakai.
 - name: Bootstrap Router (sekali saja) ke cluster {{ mysql_cluster_name }}
   ansible.builtin.command:
     argv:
       - mysqlrouter
       - --bootstrap
-      - "{{ mysql_cluster_admin }}:{{ mysql_cluster_admin_password }}@{{ router_bootstrap_host }}:3306"
+      - "{{ router_db_user }}@{{ router_bootstrap_host }}:3306"
+      - --account={{ router_db_user }}
+      - --account-create=never
       - --user=mysqlrouter
       - --conf-bind-address=127.0.0.1
+      - --disable-rest
       - --force
-    creates: /etc/mysqlrouter/.bootstrap-done
+    stdin: "{{ router_db_password }}\n{{ router_db_password }}"
+    creates: "{{ router_penanda }}"
   register: router_bootstrap
   no_log: "{{ not (debug_secrets | default(false) | bool) }}"
   notify: Restart mysqlrouter
@@ -25,7 +33,7 @@
 # Penanda harus dibuat tepat setelah bootstrap berhasil (bukan menunggu akhir play seperti handler).
 - name: Tandai bootstrap selesai  # noqa: no-handler
   ansible.builtin.file:
-    path: /etc/mysqlrouter/.bootstrap-done
+    path: "{{ router_penanda }}"
     state: touch
     mode: "0644"
   when: router_bootstrap is changed

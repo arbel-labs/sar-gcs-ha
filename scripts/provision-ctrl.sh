@@ -66,7 +66,8 @@ fi
 # diubah, jadi daftar ini boleh bertambah tanpa membuat ulang lab. Isinya tidak pernah ditampilkan.
 # Keepalived memotong auth_pass jadi 8 karakter, jadi sengaja dibuat 8.
 RAHASIA="vault_mysql_cluster_admin_password:24 vault_app_db_password:24 vault_keepalived_auth_pass:8
-  vault_backup_db_password:24 vault_umur_data_db_password:24"
+  vault_backup_db_password:24 vault_umur_data_db_password:24 vault_router_db_password:24
+  vault_drone_token_key:48"
 ISI=$(mktemp -p /dev/shm)  # di RAM dan hanya terbaca root, tidak pernah menyentuh disk
 trap 'rm -f "$ISI"' EXIT
 if [ ! -f "$VAULT_FILE" ]; then

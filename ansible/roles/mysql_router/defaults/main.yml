@@ -1,14 +1,18 @@
 ---
 mysql_router_package: mysql-router-community
+# Ada = Router di node ini sudah di-bootstrap dengan akun router_db_user. Nama akun ikut di nama berkas, jadi mengganti
+# akun otomatis berarti bootstrap ulang. Dihapus scale-in.yml saat web server dikeluarkan.
+router_penanda: "/etc/mysqlrouter/.bootstrap-{{ router_db_user }}"
 # Node DB yang dihubungi saat bootstrap. Kalau node ini SECONDARY, bootstrap otomatis
 # diarahkan ke PRIMARY.
 router_bootstrap_host: "{{ hostvars[groups['db_bootstrap'][0]]['ansible_host'] }}"
 # Batas waktu (detik) Router saat memperbarui peta cluster, yaitu siapa PRIMARY. Peta diperbarui tiap 0,5 s dengan bertanya
 # ke node DB; selama satu pertanyaan belum dijawab, Router memakai peta lama. Bootstrap mengisinya 5 dan 30.
 # - connect: menunggu salam pembuka. MySQL yang sedang dimatikan masih menerima sambungan tetapi tidak menyapa lagi.
-# - read: menunggu jawaban. Tiap ±5 s Router juga menulis tanda hadirnya ke PRIMARY; kalau PRIMARY itu terputus dari
-#   grup, tulisannya tidak pernah selesai. Terukur dengan 30 s: 2 dari 3 web tetap mengirim ke node yang terputus sampai
-#   jaringannya tersambung lagi, padahal PRIMARY baru sudah ada (docs/hasil/fase10-tulis-tanpa-hilang.md).
+# - read: menunggu jawaban. Router juga menulis tanda hadirnya ke PRIMARY (jaraknya: innodb_cluster_router_jeda); kalau
+#   PRIMARY itu terputus dari grup, tulisannya tidak pernah selesai. Terukur dengan 30 s: 2 dari 3 web tetap mengirim ke
+#   node yang terputus sampai jaringannya tersambung lagi, padahal PRIMARY baru sudah ada
+#   (docs/hasil/fase10-tulis-tanpa-hilang.md).
 router_timeouts:
   connect_timeout: 1
   read_timeout: 2

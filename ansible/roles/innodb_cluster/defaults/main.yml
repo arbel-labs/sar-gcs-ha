@@ -28,6 +28,9 @@ innodb_cluster_env:
 innodb_cluster_timeout: 900
 innodb_cluster_status_timeout: 60
 
+# Jarak (detik) antar tanda hadir yang ditulis tiap MySQL Router ke metadata cluster (files/router.js).
+innodb_cluster_router_jeda: 300
+
 # Keadaan grup menurut satu node (tasks/quorum.yml): "mayoritas" = grupnya masih punya lebih dari separuh anggota,
 # "beku" = merasa ONLINE tetapi tidak punya mayoritas, "di luar grup" = tidak ikut grup.
 innodb_cluster_quorum_sql: >-

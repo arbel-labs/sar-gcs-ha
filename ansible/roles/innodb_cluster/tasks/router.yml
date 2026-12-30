@@ -1,0 +1,13 @@
+---
+- name: Akun DB dan tanda hadir MySQL Router
+  ansible.builtin.command:
+    argv: [timeout, "{{ innodb_cluster_timeout }}", mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/router.js"]
+  environment: "{{ innodb_cluster_env | combine({'JL_ROUTER_USER': router_db_user, 'JL_ROUTER_PASSWORD': router_db_password,
+                                                'JL_ROUTER_JEDA': innodb_cluster_router_jeda | string}) }}"
+  register: ic_router
+  changed_when: "'[CHANGED]' in ic_router.stdout"
+  failed_when: ic_router.rc != 0 or '[FATAL]' in ic_router.stdout
+
+- name: Hasil pengaturan Router
+  ansible.builtin.debug:
+    msg: "{{ ic_router.stdout_lines | select('match', '^\\[') | list }}"

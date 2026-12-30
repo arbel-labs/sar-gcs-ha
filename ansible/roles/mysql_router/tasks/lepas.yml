@@ -1,0 +1,8 @@
+---
+# Dipanggil scale-in.yml dari ctrl untuk satu web server (router_node) yang dikeluarkan.
+- name: Hapus penanda bootstrap di {{ router_node }}
+  ansible.builtin.file:
+    path: "{{ router_penanda }}"
+    state: absent
+  delegate_to: "{{ router_node }}"
+  become: true

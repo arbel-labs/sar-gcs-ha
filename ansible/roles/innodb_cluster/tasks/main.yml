@@ -18,5 +18,9 @@
 - name: Database, tabel, dan user aplikasi
   ansible.builtin.import_tasks: app_schema.yml
 
+- name: Akun DB dan tanda hadir MySQL Router
+  ansible.builtin.import_tasks: router.yml
+  tags: [router]
+
 - name: Tampilkan status cluster
   ansible.builtin.import_tasks: status.yml

@@ -42,6 +42,9 @@ app_db_password: "{{ vault_app_db_password }}"
 app_db_host_pattern: "192.168.10.%"
 router_rw_port: 6446
 router_ro_port: 6447
+# Akun DB milik Router di semua web server (dibuat role innodb_cluster dari ctrl).
+router_db_user: gcsrouter
+router_db_password: "{{ vault_router_db_password }}"
 
 # --- Tombol uji failover di dashboard (role uji_api, jalan di ctrl) ---
 # Laptop Windows (host VirtualBox) di jaringan lab: satu-satunya alamat luar yang boleh menekan tombol uji.
