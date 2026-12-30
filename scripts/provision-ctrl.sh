@@ -55,28 +55,44 @@ chown vagrant:vagrant "$AUTH"
 chmod 600 "$AUTH"
 
 log "vault Ansible..."
+# Di ctrl yang sudah jadi, ansible.cfg lab ikut terbaca dan menyebut password vault yang sama. Ansible lalu melihat dua
+# password vault dan menolak mengenkripsi, jadi di skrip ini hanya --vault-password-file yang dipakai.
+unset ANSIBLE_CONFIG
 if [ ! -s "$LAB_DIR/vault_pass" ]; then
   randstr 32 > "$LAB_DIR/vault_pass"
   log "password vault baru dibuat di .lab/vault_pass"
 fi
+# Semua rahasia lab beserta panjangnya. Yang belum ada di vault.yml ditambahkan dengan nilai acak, yang sudah ada tidak
+# diubah, jadi daftar ini boleh bertambah tanpa membuat ulang lab. Isinya tidak pernah ditampilkan.
+# Keepalived memotong auth_pass jadi 8 karakter, jadi sengaja dibuat 8.
+RAHASIA="vault_mysql_cluster_admin_password:24 vault_app_db_password:24 vault_keepalived_auth_pass:8
+  vault_backup_db_password:24 vault_umur_data_db_password:24"
+ISI=$(mktemp -p /dev/shm)  # di RAM dan hanya terbaca root, tidak pernah menyentuh disk
+trap 'rm -f "$ISI"' EXIT
 if [ ! -f "$VAULT_FILE" ]; then
-  TMP=$(mktemp)
-  cat > "$TMP" <<EOF
+  cat > "$ISI" <<'EOF'
 ---
 # Dibuat otomatis oleh scripts/provision-ctrl.sh. Lihat isinya dengan:
 #   ./scripts/ctrl.sh ansible-vault view inventory/group_vars/all/vault.yml
-vault_mysql_cluster_admin_password: "$(randstr 24)"
-vault_app_db_password: "$(randstr 24)"
-# Keepalived memotong auth_pass jadi 8 karakter, jadi sengaja dibuat 8.
-vault_keepalived_auth_pass: "$(randstr 8)"
 EOF
-  ansible-vault encrypt --vault-password-file "$LAB_DIR/vault_pass" --output "$VAULT_FILE" "$TMP"
-  rm -f "$TMP"
-  log "vault.yml dibuat dan dienkripsi."
-elif ! ansible-vault view --vault-password-file "$LAB_DIR/vault_pass" "$VAULT_FILE" >/dev/null 2>&1; then
+elif ! ansible-vault view --vault-password-file "$LAB_DIR/vault_pass" "$VAULT_FILE" > "$ISI" 2>/dev/null; then
   log "PERINGATAN: $VAULT_FILE tidak bisa dibuka dengan .lab/vault_pass."
   log "Kalau ini lab baru (belum ada DB yang jalan), hapus vault.yml lalu: vagrant provision ctrl"
+  RAHASIA=""
 fi
+baru=""
+for r in $RAHASIA; do
+  nama=${r%%:*}
+  if ! grep -q "^$nama:" "$ISI"; then
+    printf '%s: "%s"\n' "$nama" "$(randstr "${r##*:}")" >> "$ISI"
+    baru="$baru $nama"
+  fi
+done
+if [ -n "$baru" ]; then
+  ansible-vault encrypt --vault-password-file "$LAB_DIR/vault_pass" --output "$VAULT_FILE" "$ISI"
+  log "ditambahkan ke vault.yml (terenkripsi):$baru"
+fi
+rm -f "$ISI"
 
 log "environment untuk user vagrant..."
 cat > /etc/profile.d/jarkom-lab.sh <<'EOF'
