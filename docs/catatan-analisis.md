@@ -571,6 +571,71 @@ Bukti dan angka: `docs/hasil/fase10-tulis-tanpa-hilang.md`; tabel lengkap `docs/
 - **Batas yang masih ada.** Antrean drone disimpan di memori, paling banyak 600 laporan (10 menit). Kalau program drone
   mati sebelum antreannya terkirim, isinya hilang. Drone sungguhan sebaiknya menyimpannya di kartu memori.
 
+## Backup, restore, dan umur data (Fase 11)
+
+Bukti dan angka: `docs/hasil/fase11-backup-restore.md`; tabel lengkap `docs/hasil/fase11-matriks.md`.
+
+- **Punya tiga salinan database bukan berarti punya backup.** InnoDB Cluster menyalin *setiap* perubahan ke semua node,
+  termasuk yang salah. `DELETE` yang keliru hilang dari ketiga node saat itu juga. HA menjawab "bagaimana kalau servernya
+  mati?", backup menjawab "bagaimana kalau datanya salah?". Analogi: tiga buku catatan yang diisi bersamaan oleh tiga
+  murid dari satu orang yang mendikte. Kalau satu buku hilang, masih ada dua. Kalau yang didiktekan "coret halaman 5",
+  halaman 5 tercoret di ketiganya.
+- **Bahan pemulihannya dua: foto dan rekaman.** Backup adalah foto isi tabel pada satu saat. Binlog adalah rekaman setiap
+  perubahan, lengkap dengan nomor urutnya. Foto saja hanya bisa mengembalikan keadaan saat difoto, jadi laporan sesudahnya
+  hilang. Rekaman saja harus diputar dari hari pertama. Digabung: buka foto terakhir sebelum kejadian, putar rekaman
+  sampai tepat sebelum `DELETE`, berhenti. Istilahnya *point-in-time recovery*. Analogi: papan tulis yang tidak sengaja
+  dihapus. Ada foto papan jam 9 dan rekaman video kelas, jadi isi papan tepat sebelum dihapus bisa disusun lagi.
+- **Kenapa berhenti di nomor transaksi, bukan di jam?** Dalam satu detik bisa ada banyak transaksi, jadi "kembali ke jam
+  11:05:49" bisa kelebihan atau kekurangan. Setiap transaksi punya nomor unik (GTID), jadi titik berhentinya pasti.
+  Analogi: "berhenti di halaman 128" lebih pasti daripada "berhenti sekitar menit kesepuluh".
+- **Kenapa tidak langsung menimpa tabel asli?** Kalau tabelnya dikembalikan ke keadaan sebelum `DELETE`, laporan drone
+  yang masuk *setelah* itu ikut hilang. Karena itu keadaan lama disusun di schema terpisah (`gcs_pulih`), dibandingkan
+  dengan tabel asli, lalu hanya baris yang hilang yang disalin kembali. Layanan tetap jalan. Analogi: arsip lama dibuka
+  di meja lain, lalu hanya halaman yang hilang yang difotokopi ke buku yang sedang dipakai.
+- **Rekaman diputar oleh akun yang tidak punya hak ke tabel asli.** Perintah seperti `ALTER TABLE gcs.telemetry` di dalam
+  rekaman menyebut nama tabel asli, dan alat bawaan MySQL tidak mengalihkannya. Daripada berharap perintah itu tidak ada,
+  pemutarnya diberi akun sementara yang hanya bisa menyentuh `gcs_pulih`. MySQL sendiri yang menolak kalau ada yang
+  salah alamat. Analogi: tukang yang memperbaiki kamar tamu hanya diberi kunci kamar tamu.
+- **Backup yang belum pernah dibuka belum bisa disebut backup.** `restore.yml -e uji=true` memuat backup terakhir, lalu
+  mencocokkan jumlah baris dan sidik jarinya (SHA-256) dengan tabel asli di ketiga node. Sidik jari = ringkasan isi; satu
+  huruf berubah, ringkasannya beda total. Analogi: ban serep yang tidak pernah dicek baru ketahuan kempis saat dibutuhkan.
+- **Alat pengujinya juga harus diuji.** mysqlsh punya pilihan bawaan untuk mencocokkan checksum. Ternyata kalau backup
+  dibuka dengan nama schema lain, pilihan itu gagal, atau lebih buruk, bilang "cocok" tanpa memeriksa apa pun. Ketahuannya
+  karena sengaja diberi checksum yang salah. Sekarang pencocokannya dilakukan program sendiri, dan sudah dibuktikan
+  menolak data yang satu nilainya diubah atau satu barisnya hilang. Analogi: alarm asap diuji dengan asap, bukan dengan
+  melihat lampunya menyala.
+- **Kenapa backup diambil dari SECONDARY dan disimpan di ctrl?** Primary sedang melayani semua tulis, jadi pekerjaan
+  tambahan diberikan ke node cadangan. ctrl tidak menyimpan database, jadi backup tidak ikut hilang kalau node DB rusak.
+  Kalau node sumbernya mati di tengah jalan, salinan setengah jadinya dibuang dan diulang dari node lain.
+- **Rekamannya diperiksa dulu sebelum memotret.** Setiap kejadian di binlog punya angka pemeriksa. Sebelum backup, semua
+  binlog di semua node dibaca dan angkanya dicocokkan. Rekaman yang rusak di tengah tidak bisa diputar melewati titik itu,
+  dan itu tidak ketahuan sampai dibutuhkan (kejadian nyata Fase 8, setelah disk laptop penuh). Kalau ada yang rusak,
+  node itu cukup diisi ulang dari node lain selagi layanan jalan. Analogi: petugas memutar kaset CCTV tiap hari untuk
+  memastikan kasetnya tidak kusut, bukan menunggu ada pencurian.
+- **`TRUNCATE` lebih licik daripada `DELETE`.** `DELETE` mencatat setiap baris yang dihapus. `TRUNCATE` hanya mencatat
+  perintahnya, dan nomor `id` mulai lagi dari 1, jadi laporan baru memakai `id` laporan lama. Percobaan pertama
+  mengembalikannya gagal karena nomornya bentrok, dan kalau diulang laporan lama tercatat dua kali. Sekarang nomor
+  berikutnya dilompatkan dulu melewati semua nomor lama, dan laporan lama yang nomornya sudah terpakai mendapat nomor
+  baru. Analogi: buku tamu disobek lalu nomornya mulai dari 1 lagi. Sebelum halaman lama ditempel kembali, tamu
+  berikutnya diminta mulai dari nomor sesudah halaman terakhir.
+- **Umur data: salin dulu, baru buang.** Laporan yang lebih tua dari 30 hari dihapus supaya tabel tidak tumbuh tanpa
+  batas. Penghapusan ini hanya jalan setelah backup sukses, seribu baris sekali hapus supaya laporan yang sedang masuk
+  tidak tertahan. Penjadwal bawaan MySQL (EVENT) sengaja tidak dipakai: di cluster, jadwalnya hanya aktif di node tempat
+  ia dibuat, jadi setelah primary pindah pembersihan berhenti tanpa pemberitahuan. Analogi: gudang arsip hanya boleh
+  dikosongkan setelah petugas fotokopi menandatangani "sudah disalin".
+- **Dua akun, dua kunci kecil.** Akun backup hanya bisa membaca, akun umur data hanya bisa menghapus baris telemetry, dan
+  keduanya hanya berlaku dari ctrl. Kalau salah satunya bocor, kerusakannya terbatas. Login admin DB tidak ditaruh di
+  berkas konfigurasi program ini; ia hanya diambil dari vault selama playbook jalan. Analogi: petugas kebersihan memegang
+  kunci ruang yang dibersihkannya, bukan kunci induk gedung.
+- **Makin lama jarak backup terakhir, makin lama pemulihannya.** Semua laporan sesudah backup harus diputar ulang satu per
+  satu, 24–54 ms per laporan. Beberapa ratus laporan selesai dalam hitungan detik, tetapi 6 jam laporan dari tiga drone
+  diperkirakan butuh setengah sampai satu jam. Itu sebabnya backup dibuat berkala, bukan sekali saja. Analogi: kalau foto
+  papan diambil jam 9 dan papannya terhapus jam 9.05, cukup menonton rekaman 5 menit. Kalau terhapus jam 3 sore, yang
+  harus ditonton 6 jam.
+- **Batas yang masih ada.** Backup dan database ada di disk laptop yang sama, jadi laptop yang rusak atau hilang membawa
+  keduanya. Untuk sistem sungguhan, salinannya harus ada di tempat lain (aturan 3-2-1: tiga salinan, dua jenis media,
+  satu di lokasi lain). Baris yang *diubah* (`UPDATE`) juga belum dikembalikan otomatis, hanya yang dihapus.
+
 ## Ide pengembangan (kalau ada waktu)
 
 Ide yang sudah dijadwalkan ada di `docs/ROADMAP.md` (Fase 9–14). Sisanya:

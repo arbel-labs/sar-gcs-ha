@@ -13,17 +13,18 @@ ditambah lewat inventory + 1 perintah.
 
 ## Status kode
 
-Fase 1–10 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
+Fase 1–11 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
 dari nol dengan satu `site.yml` tanpa error (±14 menit), dan web4/db4 bisa ditambah/dikeluarkan dengan satu
 perintah. Fase 6 (edge mesh, opsional) memakai VM `edge` terpisah (`autostart: false`). Fase 7: matriks 10 skenario
 sudah diukur (`docs/hasil/fase7-matriks.md`); laporan Word dan video demo selesai (disimpan lokal, tidak di-push).
 Fase 8 (fondasi): `start.sh`/`stop.sh`, jam chrony, halt tanpa paksa mati, versi terkunci, `lint.sh` + CI
 (`docs/hasil/fase8-fondasi.md`). Fase 9 (failover LB): HAProxy mati → VIP pindah ±1,15 s, plus uji crash, macet, mati
 listrik, split brain (`docs/hasil/fase9-failover-lb.md`). Fase 10 (tulis tanpa hilang): `msg_id` unik + kirim ulang,
-partisi DB, quorum hilang dipulihkan otomatis (`docs/hasil/fase10-tulis-tanpa-hilang.md`). Fase 11–16 = pengembangan
-lanjutan di `docs/ROADMAP.md` (backup, keamanan, dashboard, monitoring). Tiap fase yang selesai juga ditulis ke laporan
-pengembangan `docs/laporan/Laporan_Pengembangan_HA_GCS.docx` (lokal, tidak di-push; generator di
-`E:\dev-cache\laporan`).
+partisi DB, quorum hilang dipulihkan otomatis (`docs/hasil/fase10-tulis-tanpa-hilang.md`). Fase 11 (backup): backup
+terjadwal di ctrl, salah hapus dipulihkan tanpa menghentikan layanan, umur data 30 hari
+(`docs/hasil/fase11-backup-restore.md`). Fase 12–16 = pengembangan lanjutan di `docs/ROADMAP.md` (keamanan, dashboard,
+monitoring). Tiap fase yang selesai juga ditulis ke laporan pengembangan
+`docs/laporan/Laporan_Pengembangan_HA_GCS.docx` (lokal, tidak di-push; generator di `E:\dev-cache\laporan`).
 Tugas utama: jalankan per fase sesuai `docs/ROADMAP.md`, temukan error, perbaiki di role, verifikasi.
 
 Roadmap, checklist, dan "Cek lulus" tiap fase ada di `docs/ROADMAP.md`. Sebelum membuat rencana,
@@ -78,11 +79,14 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
     ansible/roles/                     # common, webserver, app, haproxy, keepalived,
                                        # mysql_repo, mysql_server, innodb_cluster, mysql_router,
                                        # uji_api (tombol uji failover di dashboard, jalan di ctrl),
+                                       # backup (Fase 11, di ctrl: files/gcs_backup.py + systemd timer),
                                        # edge_mesh (Fase 6: skrip edge-mesh, mesh-ukur, layanan edge-mesh)
     ansible/roles/innodb_cluster/files/*.js   # skrip AdminAPI, dijalankan mysqlsh dari ctrl
     ansible/playbooks/site.yml         # bangun semuanya (pakai --tags per fase)
     ansible/playbooks/status.yml       # VIP di LB mana, backend HAProxy, status cluster + quorum
     ansible/playbooks/db-recover.yml   # setelah semua VM DB pernah mati bersamaan
+    ansible/playbooks/backup.yml       # backup sekarang juga (di luar jadwal)
+    ansible/playbooks/restore.yml      # daftar penghapusan, uji backup, pratinjau, kembalikan (-e terapkan=true)
     ansible/playbooks/services.yml     # nyalakan lagi layanan inti yang tertinggal mati (dipakai start.sh)
     ansible/playbooks/lint-render.yml  # render template LB lalu cek haproxy -c / keepalived -t (dipakai lint.sh)
     ansible/playbooks/scale-in.yml     # keluarkan web4/db4 lagi (-e remove_nodes=web4,db4)
@@ -109,6 +113,9 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - `./scripts/ctrl.sh ansible-playbook playbooks/site.yml` (semua) · tambah `--check --diff` untuk simulasi
 - `./scripts/ctrl.sh ansible-playbook playbooks/status.yml`
 - `./scripts/ctrl.sh ansible-playbook playbooks/db-recover.yml`
+- Backup: `./scripts/ctrl.sh ansible-playbook playbooks/backup.yml`; buktikan isinya: `playbooks/restore.yml -e uji=true`.
+  Salah hapus: `restore.yml` (daftar) → `-e sebelum=terakhir` (pratinjau) → tambah `-e terapkan=true`. Semua node DB
+  hilang: `site.yml`, lalu `restore.yml -e backup=terakhir -e terapkan=true`
 - `./scripts/ctrl.sh ansible-playbook playbooks/scale-in.yml -e remove_nodes=web4,db4`, lalu komentari lagi
   web4/db4 di `hosts.ini` dan `vagrant halt web4 db4`
 - Fase 6: `vagrant up edge`, buka komentar baris edge di `hosts.ini`, `playbooks/edge-mesh.yml`, lalu
@@ -123,7 +130,8 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   `docs/hasil/uji-matriks.md` + `docs/hasil/uji/` (tidak ikut git);
   hasil resmi satu fase pakai `--folder faseN`. Tabel ditulis ulang dari JSON dengan `--laporan --folder faseN`
 - VM lb1 mati listrik (dari Git Bash di laptop, ±4 menit): `./tests/lb_mati_listrik.sh 3 --folder uji`
-- Log di VM: `vagrant ssh lb1 -c "sudo journalctl -u keepalived -n 50 --no-pager"`
+- Log di VM: `vagrant ssh lb1 -c "sudo journalctl -u keepalived -n 50 --no-pager"`; backup di ctrl:
+  `journalctl -u gcs-backup -u gcs-umur-data`
 - Jam: `./scripts/ctrl.sh ansible all -b -a "chronyc tracking"`, `./scripts/ctrl.sh bash /vagrant/tests/jam.sh`
 
 ## Aturan kerja
@@ -199,6 +207,24 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - Router: `connect_timeout=1`, `read_timeout=2` di `mysqlrouter.conf` (role `mysql_router`, bawaan bootstrap 5/30).
   Jangan dinaikkan: Router ikut menulis tanda hadir ke primary; kalau primary itu terputus dari grup, tulisannya tidak
   selesai dan Router tetap mengirim tulis ke sana selama `read_timeout`.
+- Backup (Fase 11) memakai alat resmi, dengan jebakan yang sudah dihindari di `gcs_backup.py`; jangan "disederhanakan"
+  kembali:
+  - `util load-dump --checksum=true` dengan `--schema=<nama lain>` gagal di 8.4.10, atau (kalau nama di berkas checksum
+    disesuaikan) meloloskan checksum yang salah. Karena itu checksum dibandingkan sendiri di `buka_backup()`.
+  - `mysqlbinlog --database=X` diam-diam melewati perintah yang dikirim tanpa `USE X` (mis. `mysql -e "TRUNCATE
+    gcs.telemetry"`). `mysqlbinlog` juga menolak opsi `[client]` yang tidak dikenalnya.
+  - `TRUNCATE` mengulang `id` dari 1, dan laporan sebelum Fase 10 tidak punya `msg_id`. Laporan yang sudah pernah
+    dikembalikan dikenali dari isinya, bukan dari `id`.
+  - Node yang baru diisi ulang (clone) hanya punya binlog sejak saat itu: binlog dibaca dari node yang paling lengkap.
+- Pemulihan memutar binlog satu transaksi per laporan (24–54 ms) sejak backup terakhir. Sebelum demo salah hapus jalankan
+  `backup.yml`; 6 jam laporan dari 3 drone diperkirakan butuh setengah sampai satu jam.
+- Setelah mengubah susunan kolom `telemetry`, jalankan `backup.yml`: pemulihan baris menolak backup dengan kolom berbeda.
+- Umur data tidak punya timer sendiri: `gcs-umur-data` dijalankan systemd hanya setelah `gcs-backup` sukses. Jangan diberi
+  timer, supaya laporan lama tidak pernah dihapus sebelum tersalin.
+- Setiap Router menulis tanda hadir ke metadata cluster tiap ±7 s (±16 KB per tulisan di binlog), jadi binlog tiap node
+  DB tumbuh ±32 MB per jam walau lab diam, dan disk VM ikut membesar. Belum diubah.
+- Rahasia baru: tambahkan namanya ke daftar `RAHASIA` di `provision-ctrl.sh`, lalu `vagrant provision ctrl`. Yang lama
+  tidak berubah.
 - `ansible.cfg` memakai `ServerAliveInterval`: tanpa itu playbook menggantung kalau VM dijeda di tengah sambungan SSH.
 - Semua panggilan `mysqlsh` dibungkus `timeout` (`innodb_cluster_timeout` 900 s, status 60 s): `rc=124` berarti
   waktu habis, bukan error AdminAPI. mysqld punya `TimeoutStopSec=90` (bawaan paket `TimeoutSec=0` = tanpa batas).
@@ -239,8 +265,9 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   halaman dashboard, POST wajib JSON, hanya keepalived/apache2/mysql dari inventory, paling banyak 1 node mati
   per lapisan, DB hanya boleh dimatikan kalau semua anggota ONLINE. Jangan dilonggarkan tanpa diskusi.
   Log aksi: `journalctl -u uji-api` di ctrl.
-- Template yang membaca `groups[...]` (haproxy.cfg, config.php, uji-api.json) harus mengecualikan node yang sedang
-  dikeluarkan (`haproxy_exclude_backends`, `app_exclude_nodes`, `uji_api_exclude_nodes`, diisi `scale-in.yml`).
+- Template yang membaca `groups[...]` (haproxy.cfg, config.php, uji-api.json, config.json backup) harus mengecualikan node
+  yang sedang dikeluarkan (`haproxy_exclude_backends`, `app_exclude_nodes`, `uji_api_exclude_nodes`,
+  `backup_exclude_nodes`, diisi `scale-in.yml`).
   Kalau ada template baru seperti itu, tambahkan juga ke `scale-in.yml`.
 - Jangan mengubah file role saat playbook sedang berjalan: template dibaca saat task jalan, defaults saat play
   mulai, jadi run itu bisa gagal dengan variabel tidak terdefinisi.

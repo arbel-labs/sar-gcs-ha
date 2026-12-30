@@ -13,24 +13,26 @@ dibangun ulang dari nol dengan `vagrant up` + satu playbook Ansible. Gabungan ma
 | Load balancer | lb1 + lb2: HAProxy (round robin + health check aktif) + Keepalived (VIP 192.168.10.10) |
 | Web | web1–web3: Apache + PHP + MySQL Router lokal (web4 untuk demo scale-out) |
 | Database | db1–db3: MySQL InnoDB Cluster single-primary (db4 untuk demo scale-out) |
-| Kontrol | ctrl: Ansible + MySQL Shell (AdminAPI) |
+| Kontrol | ctrl: Ansible + MySQL Shell (AdminAPI) + backup terjadwal |
 | Aplikasi | Dashboard GCS + API telemetry drone (`app/`) |
 | Uji | distribusi LB, probe downtime, simulator 3 drone, benchmark `ab` (`tests/`) |
 
-**Status:** Fase 1–10 sudah dijalankan di VM dan lulus; semua bukti ada di [`docs/hasil/`](docs/hasil/). Lab bisa
+**Status:** Fase 1–11 sudah dijalankan di VM dan lulus; semua bukti ada di [`docs/hasil/`](docs/hasil/). Lab bisa
 dibangun ulang dari nol dengan satu `site.yml` (±14 menit), dan web4/db4 ditambah/dikeluarkan dengan satu perintah.
 Fase 8 menambah `start.sh`/`stop.sh` (lab menyala dari keadaan apa pun dengan satu perintah dan mati tanpa dipaksa),
 jam seragam lewat chrony (selisih ≤ 2 ms), dan pemeriksaan otomatis (`lint.sh` + CI). Fase 9 mempercepat failover
 load balancer (HAProxy mati: 5–6 s → 1 s) dan menguji kegagalan kasar: proses crash, HAProxy macet, VM mati listrik,
 split brain. Fase 10 memastikan tidak ada laporan drone yang hilang atau tercatat ganda saat primary database mati,
-terputus, atau kehilangan quorum. Pengembangan lanjutan (Fase 11–16: backup, keamanan, dashboard offline, monitoring)
+terputus, atau kehilangan quorum. Fase 11 menambah backup terjadwal yang bisa dibuktikan isinya, dan pemulihan laporan
+yang terhapus tanpa menghentikan layanan. Pengembangan lanjutan (Fase 12–16: keamanan, dashboard offline, monitoring)
 dikerjakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Hasil utama
 
 Setiap skenario gangguan diulang 3× (split brain 8×), sambil request baca (tiap 0,2 s) dan 3 drone (tulis tiap 1 s)
 berjalan lewat VIP. Rincian: load balancer [`docs/hasil/fase9-failover-lb.md`](docs/hasil/fase9-failover-lb.md),
-database [`docs/hasil/fase10-tulis-tanpa-hilang.md`](docs/hasil/fase10-tulis-tanpa-hilang.md), scale-out
+database [`docs/hasil/fase10-tulis-tanpa-hilang.md`](docs/hasil/fase10-tulis-tanpa-hilang.md), salah hapus
+[`docs/hasil/fase11-backup-restore.md`](docs/hasil/fase11-backup-restore.md), scale-out
 [`docs/hasil/fase7-matriks.md`](docs/hasil/fase7-matriks.md).
 
 Setiap laporan drone membawa nomor unik dan dikirim ulang sampai tersimpan. Di semua percobaan database (Fase 10),
@@ -48,6 +50,7 @@ Setiap laporan drone membawa nomor unik dan dikirim ulang sampai tersimpan. Di s
 | Primary DB terputus dari dua node DB lain | primary baru 22 s; node yang terputus menolak semua tulis | 0 / 483 | 134 / 437 |
 | Quorum DB hilang (jaringan putus, satu MySQL crash, satu macet) | pulih 151 s setelah jaringan tersambung (`db-recover.yml`) | 0 / 2937 | 787 / 2563 |
 | lb1 + primary DB mati bersamaan | VIP dan primary pindah 1,9 s, layanan tetap jalan | 3 / 980 | 6 / 615 |
+| Salah hapus laporan drone (`DELETE` di primary) | kembali dalam 26–44 s lewat `restore.yml`, layanan tetap jalan | 0 / 1047 | 0 / 636 |
 | Tambah web4, lalu db4 (Fase 7) | 1 baris inventory + `site.yml` per node | 0 / 2697 | 2 / 1572 (timeout disk laptop) |
 
 ## Prasyarat (laptop Windows)
@@ -62,7 +65,7 @@ Setiap laporan drone membawa nomor unik dan dikirim ulang sampai tersimpan. Di s
 
 ## Versi yang teruji
 
-Kombinasi yang dipakai saat Fase 1–10 diuji (Desember 2026). Box dikunci di `Vagrantfile` (`BOX_VERSION`);
+Kombinasi yang dipakai saat Fase 1–11 diuji (Desember 2026). Box dikunci di `Vagrantfile` (`BOX_VERSION`);
 paket di VM diambil dari repo Ubuntu 24.04 dan repo resmi MySQL saat provisioning.
 
 | Komponen | Versi | Di mana |
@@ -74,6 +77,7 @@ paket di VM diambil dari repo Ubuntu 24.04 dan repo resmi MySQL saat provisionin
 | Apache / PHP | 2.4.58 / 8.3.6 | web1–web4 |
 | MySQL Server | 8.4.13 (repo `mysql-8.4-lts`) | db1–db4 |
 | MySQL Router / Shell | 8.4.10 (repo `mysql-tools`) | web / ctrl |
+| `mysqlbinlog` + klien `mysql` | 8.4.13 (repo `mysql-8.4-lts`) | ctrl (backup dan restore) |
 | chrony | 4.5 | semua VM |
 
 Router dan Shell 8.4.10 adalah versi terbaru di repo `mysql-tools` saat diuji, sedikit di bawah server
@@ -142,6 +146,44 @@ Semua node DB sempat mati bersamaan, jadi InnoDB Cluster perlu dihidupkan lagi
 (`dba.rebootClusterFromCompleteOutage`). `start.sh` menjalankan `playbooks/db-recover.yml` untuk itu; playbook
 yang sama juga mengembalikan node yang tertinggal, dan aman dijalankan walau cluster sudah ONLINE.
 
+## Backup dan restore
+
+HA tidak melindungi dari salah hapus: `DELETE` yang keliru langsung tersalin ke ketiga node DB. Karena itu ctrl membuat
+backup sendiri, 10 menit setelah menyala lalu tiap 6 jam, dan menghapus laporan drone yang lebih tua dari 30 hari setelah
+backup itu sukses. Yang disimpan: 8 salinan terbaru, ditambah salinan terakhir dari 14 hari terakhir yang punya backup.
+
+```bash
+# status, termasuk kapan backup terakhir dibuat dan ada peringatan atau tidak
+./scripts/ctrl.sh ansible-playbook playbooks/status.yml
+# backup sekarang juga
+./scripts/ctrl.sh ansible-playbook playbooks/backup.yml
+# buktikan backup terakhir bisa dibuka dan isinya benar
+./scripts/ctrl.sh ansible-playbook playbooks/restore.yml -e uji=true
+```
+
+Kalau ada data yang terhapus:
+
+```bash
+# 1. daftar penghapusan 24 jam terakhir (-e jam=72 untuk lebih lama)
+./scripts/ctrl.sh ansible-playbook playbooks/restore.yml
+# 2. hitung baris yang bisa dikembalikan, belum mengubah apa pun
+./scripts/ctrl.sh ansible-playbook playbooks/restore.yml -e sebelum=terakhir
+# 3. kembalikan
+./scripts/ctrl.sh ansible-playbook playbooks/restore.yml -e sebelum=terakhir -e terapkan=true
+```
+
+`terakhir` = penghapusan yang paling baru. Untuk yang lain, isi dengan GTID-nya (nomor transaksi) dari daftar di langkah 1.
+Layanan tetap jalan selama pemulihan, dan laporan yang masuk setelah kejadian tidak tersentuh.
+
+- **Yang dikembalikan** adalah semua baris yang ada sesaat sebelum transaksi itu dan sekarang tidak ada lagi. Baris yang
+  isinya diubah (`UPDATE`) tidak dikembalikan otomatis.
+- **Kalau ketiga node DB hilang** tetapi ctrl masih ada: bangun ulang dengan `site.yml`, lalu
+  `restore.yml -e backup=terakhir -e terapkan=true`. Laporan sesudah backup terakhir (paling lama 6 jam) tidak ikut.
+- **Lamanya** tergantung jumlah laporan sejak backup terakhir (24–54 ms per laporan, ditambah ±21 s). Sebelum demo salah
+  hapus, jalankan `backup.yml` dulu supaya pemulihannya di bawah satu menit.
+- **Letaknya** di ctrl, `/var/backups/gcs` (hanya terbaca root dan user backup). Itu tetap di disk laptop yang sama, jadi
+  backup ini tidak melindungi dari laptop yang rusak atau hilang.
+
 ## Pemeriksaan otomatis (CI)
 
 `scripts/lint.sh` memeriksa YAML, Ansible (syntax-check + ansible-lint), PHP, shell, Python, JavaScript, dan
@@ -187,7 +229,8 @@ Status: `./scripts/ctrl.sh ansible mesh -b -a "edge-mesh status"`. Selesai: kome
 Password dibuat acak oleh `scripts/provision-ctrl.sh` dan disimpan di
 `ansible/inventory/group_vars/all/vault.yml` (terenkripsi Ansible Vault, aman di-commit). Kunci vault dan
 SSH key ctrl ada di `.lab/` yang **tidak ikut git**. Melihat isi vault:
-`./scripts/ctrl.sh ansible-vault view inventory/group_vars/all/vault.yml`.
+`./scripts/ctrl.sh ansible-vault view inventory/group_vars/all/vault.yml`. Kalau versi baru membutuhkan rahasia tambahan,
+`vagrant provision ctrl` menambahkan yang belum ada tanpa mengubah yang lama.
 
 ## Kalau ada masalah
 
@@ -208,6 +251,10 @@ SSH key ctrl ada di `.lab/` yang **tidak ikut git**. Melihat isi vault:
 | VM berstatus *paused* sendiri, `start.sh` menolak karena ruang disk | drive folder VM penuh (disk VM terus membesar). Kosongkan ruang, lalu `"$VBOX_MSI_INSTALL_PATH/VBoxManage.exe" controlvm jarkom-<vm> resume` |
 | Node hidup tapi tidak terjangkau lewat jaringan lab; konsol VM penuh `e1000 ... Detected Tx Unit Hang` | kartu eth1 macet: `vagrant ssh <vm> -c "sudo ip link set eth1 down; sleep 1; sudo ip link set eth1 up"` (`start.sh` melakukannya otomatis saat menyalakan lab) |
 | `db-recover.yml` berhenti dengan `[FATAL] quorum hilang` | mayoritas anggota DB tidak terlihat, jadi semua tulis dibekukan. Playbook ini memulihkannya sendiri (±2,5 menit), tetapi hanya kalau semua node DB terjangkau; pesannya menyebut node mana yang belum. Nyalakan atau sambungkan node itu, lalu ulangi. Kalau node itu memang tidak akan kembali, pilih sendiri node yang dipercaya: `STOP GROUP_REPLICATION;` di node yang masih ONLINE, lalu `db-recover.yml -e db_recover_primary=<node>` (jalur ini belum diuji dengan node yang benar-benar hilang) |
+| `status.yml`: `PERINGATAN: binlog dbX rusak` | rekaman perubahan di node itu tidak utuh lagi, biasanya setelah disk laptop penuh. Datanya sendiri masih benar, dan backup diambil dari node lain. Isi ulang node itu: `db-recover.yml -e db_recover_reclone=dbX -e db_recover_reclone_online=true` (±1 menit, layanan tetap jalan), lalu `backup.yml` supaya peringatannya diperbarui. Kalau node itu sedang PRIMARY, playbook menolak; pindahkan dulu primary-nya |
+| `status.yml`: `PERINGATAN: gcs-backup terakhir kali gagal` | `vagrant ssh ctrl -c "sudo journalctl -u gcs-backup -n 30 --no-pager"`. Biasanya cluster DB belum pulih; setelah `db-recover.yml`, jalankan `backup.yml` |
+| `restore.yml` berhenti dengan `[FATAL] pemutaran binlog dihentikan MySQL` | tabel asli tidak tersentuh. Di antara backup dan kejadian itu ada perintah yang tidak bisa diputar ulang (mis. `ALTER TABLE` yang menyebut `gcs.telemetry`). Pilih GTID yang lebih awal, atau pakai isi backup saja: `-e backup=<nama>` (daftar nama: `./scripts/ctrl.sh sudo ls /var/backups/gcs`) |
+| `site.yml` gagal: `vault_backup_db_password is undefined` | lab dibuat sebelum Fase 11: `vagrant provision ctrl` menambah rahasia yang belum ada ke vault |
 | Task AdminAPI gagal `rc=124` | skrip mysqlsh melewati batas waktu (`innodb_cluster_timeout`), biasanya karena satu server DB macet padahal dua lainnya sehat: `vagrant ssh <db> -c "sudo systemctl restart mysql"` (dimatikan paksa setelah 90 s), lalu `db-recover.yml` |
 | API telemetry menjawab 422 | isi laporan salah (koordinat, baterai, `msg_id`, dll.); pesannya menyebut kolomnya. Mengirim ulang tidak akan membantu |
 | API telemetry menjawab 503 `database sedang tidak bisa dipakai` | pesan asli MySQL sengaja hanya ada di log web server: `./scripts/ctrl.sh ansible webservers -b -a "grep -a 'gcs ' /var/log/apache2/error.log"` |

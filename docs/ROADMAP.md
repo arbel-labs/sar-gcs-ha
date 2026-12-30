@@ -1,7 +1,7 @@
 # Roadmap — HA GCS Backend (Jarkom Lanjut)
 
-v6 · 28 Des 2026 · Fase 1–10 selesai dan lulus (bukti di `docs/hasil/`). Fase 11–16 = pengembangan lanjutan:
-memperbaiki kelemahan yang terukur di matriks Fase 7, lalu backup, keamanan, dashboard, dan monitoring.
+v7 · 30 Des 2026 · Fase 1–11 selesai dan lulus (bukti di `docs/hasil/`). Fase 12–16 = pengembangan lanjutan:
+keamanan, dashboard, dan monitoring.
 
 Aturan main: satu fase dianggap selesai kalau semua **Cek lulus** terpenuhi, buktinya disimpan di
 `docs/hasil/`, lalu di-commit. Jangan lompat fase, karena tiap fase berdiri di atas fase sebelumnya.
@@ -325,21 +325,38 @@ Dua VM DB dijeda: playbook menolak, lalu `start.sh` `[SIAP]`. 26.505 baris lama 
 
 ## Fase 11 — Backup, restore, umur data
 
-Tujuan: data bisa dikembalikan setelah salah hapus, hal yang tidak bisa dilakukan HA.
+Tujuan: data bisa dikembalikan setelah salah hapus, hal yang tidak bisa dilakukan HA. Selesai 2026-12-30, bukti:
+`docs/hasil/fase11-backup-restore.md`.
 
-- [ ] Backup terjadwal (systemd timer di ctrl): `util.dumpInstance()` dari SECONDARY, simpan beberapa salinan; binlog
-  disimpan cukup lama untuk *point-in-time recovery*.
-- [ ] Uji restore ke schema terpisah, bandingkan jumlah baris dan checksum.
-- [ ] Sebelum backup, periksa binlog tiap node utuh (`mysqlbinlog` semua berkas). Binlog rusak berarti node itu
-  diisi ulang lewat clone (kejadian Fase 8: binlog db1 rusak setelah disk laptop penuh).
-- [ ] Demo salah hapus: `DELETE` sengaja → pulihkan ke detik sebelum `DELETE` (dump + binlog).
-- [ ] Batas umur data telemetry lewat timer di ctrl, bukan EVENT MySQL (di Group Replication event tersalin dalam
-  keadaan nonaktif, jadi setelah failover pembersihan berhenti diam-diam).
+- [x] Backup terjadwal (systemd timer di ctrl) dari SECONDARY, 8 salinan terbaru + 14 harian; binlog disimpan MySQL 30
+  hari untuk *point-in-time recovery*. Yang disalin database `gcs` (`util dump-schemas`), bukan seluruh instance: akun
+  dan metadata cluster dibuat ulang Ansible, dan akun backup jadi tidak perlu membaca hash password.
+- [x] Uji restore ke schema terpisah, bandingkan jumlah baris dan checksum (`restore.yml -e uji=true`).
+- [x] Sebelum backup, periksa binlog tiap node utuh (`mysqlbinlog` semua berkas). Binlog rusak berarti node itu
+  diisi ulang lewat clone (kejadian Fase 8: binlog db1 rusak setelah disk laptop penuh). Node yang masih ONLINE bisa
+  diisi ulang tanpa mematikan layanan: `db-recover.yml -e db_recover_reclone_online=true`.
+- [x] Demo salah hapus: `DELETE` sengaja → pulihkan ke detik sebelum `DELETE` (dump + binlog), juga untuk `TRUNCATE` dan
+  tabel yang hilang. Skenario baru `salah-hapus` di `matriks.py`.
+- [x] Batas umur data telemetry 30 hari, dijalankan systemd setelah backup sukses, jadi tidak punya timer sendiri. Bukan
+  EVENT MySQL (di Group Replication event tersalin dalam keadaan nonaktif, jadi setelah failover pembersihan berhenti
+  diam-diam).
+
+```bash
+./scripts/ctrl.sh ansible-playbook playbooks/site.yml --tags db,cluster,backup
+./scripts/ctrl.sh ansible-playbook playbooks/restore.yml -e uji=true
+./scripts/ctrl.sh python3 /vagrant/tests/matriks.py --only salah-hapus
+```
 
 **Cek lulus:**
 - Restore → jumlah baris + checksum sama dengan sumber
 - Baris yang dihapus kembali, baris yang masuk setelah `DELETE` tidak hilang
 - Timer backup dan umur data tercatat jalan di journal; run kedua `changed=0`
+
+Hasil: salah hapus 3 putaran selagi drone mengirim, 183 laporan dihapus dan 183 kembali dalam 26–44 s; 636 laporan
+dibuat, 0 hilang, 0 ganda. Backup terakhir dibuka di schema terpisah: 35.901 baris, SHA-256 sama di ketiga node.
+Setelah lab dinyalakan lagi, backup jalan sendiri 10 menit sejak ctrl menyala, disusul umur data. Binlog satu
+SECONDARY yang sengaja dirusak terdeteksi, dan node-nya diisi ulang dalam 55 s tanpa laporan hilang. 35.028 laporan
+lama sama persis. `site.yml` run kedua `changed=0`, `lint.sh` lulus di ctrl.
 
 ## Fase 12 — Keamanan
 
