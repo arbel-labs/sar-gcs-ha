@@ -1,0 +1,206 @@
+{
+ "salah-hapus-r1": {
+  "skenario": "salah-hapus",
+  "putaran": 1,
+  "mulai": "2026-12-30T14:19:13",
+  "aksi": "DELETE 63 laporan di db1 (primary); lalu restore.yml",
+  "target": "db1",
+  "primary_baru": null,
+  "pemegang_vip": null,
+  "terpotong": null,
+  "dihapus": {
+   "dihapus": 63,
+   "dikembalikan": 63
+  },
+  "waktu": {
+   "baris_kembali_s": 25.66
+  },
+  "baca": {
+   "gagal": {
+    "total": 150,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 152,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 96,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 87,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 183,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 0,
+   "sudah_ada": 0,
+   "terlama_s": 0.25
+  },
+  "per_web": {
+   "web3": 101,
+   "web1": 101,
+   "web2": 100
+  },
+  "per_lb": {
+   "lb1": 302
+  },
+  "per_db": {
+   "db1": 183
+  },
+  "t_aksi": 25.22,
+  "t_pulih": 5.11,
+  "jurnal": [],
+  "csv": [
+   "salah-hapus-r1-baca.csv",
+   "salah-hapus-r1-tulis.csv"
+  ]
+ },
+ "salah-hapus-r2": {
+  "skenario": "salah-hapus",
+  "putaran": 2,
+  "mulai": "2026-12-30T14:20:16",
+  "aksi": "DELETE 60 laporan di db1 (primary); lalu restore.yml",
+  "target": "db1",
+  "primary_baru": null,
+  "pemegang_vip": null,
+  "terpotong": null,
+  "dihapus": {
+   "dihapus": 60,
+   "dikembalikan": 60
+  },
+  "waktu": {
+   "baris_kembali_s": 35.62
+  },
+  "baca": {
+   "gagal": {
+    "total": 150,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 202,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 93,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 120,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 213,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 0,
+   "sudah_ada": 0,
+   "terlama_s": 0.2
+  },
+  "per_web": {
+   "web1": 117,
+   "web2": 117,
+   "web3": 118
+  },
+  "per_lb": {
+   "lb1": 352
+  },
+  "per_db": {
+   "db1": 213
+  },
+  "t_aksi": 25.33,
+  "t_pulih": 5.06,
+  "jurnal": [],
+  "csv": [
+   "salah-hapus-r2-baca.csv",
+   "salah-hapus-r2-tulis.csv"
+  ]
+ },
+ "salah-hapus-r3": {
+  "skenario": "salah-hapus",
+  "putaran": 3,
+  "mulai": "2026-12-30T14:21:28",
+  "aksi": "DELETE 60 laporan di db1 (primary); lalu restore.yml",
+  "target": "db1",
+  "primary_baru": null,
+  "pemegang_vip": null,
+  "terpotong": null,
+  "dihapus": {
+   "dihapus": 60,
+   "dikembalikan": 60
+  },
+  "waktu": {
+   "baris_kembali_s": 43.84
+  },
+  "baca": {
+   "gagal": {
+    "total": 151,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 242,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 96,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 144,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 240,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 0,
+   "sudah_ada": 0,
+   "terlama_s": 0.39
+  },
+  "per_web": {
+   "web1": 132,
+   "web2": 131,
+   "web3": 130
+  },
+  "per_lb": {
+   "lb1": 393
+  },
+  "per_db": {
+   "db1": 240
+  },
+  "t_aksi": 25.32,
+  "t_pulih": 5.12,
+  "jurnal": [],
+  "csv": [
+   "salah-hapus-r3-baca.csv",
+   "salah-hapus-r3-tulis.csv"
+  ]
+ }
+}
