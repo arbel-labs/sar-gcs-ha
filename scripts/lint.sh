@@ -39,6 +39,7 @@ export ANSIBLE_LOCALHOST_WARNING=False ANSIBLE_INVENTORY_UNPARSED_WARNING=False 
 mapfile -t SH < <(ls scripts/*.sh tests/*.sh edge-mesh/*.sh; grep -rlE '^#!.*\bbash$' ansible/roles/*/files)
 mapfile -t PHP < <(find app -name '*.php' -not -path '*/vendor/*' | sort)
 mapfile -t PY < <(ls tests/*.py ansible/roles/*/files/*.py ansible/playbooks/filter_plugins/*.py)
+mapfile -t JS < <(ls app/assets/*.js tests/*.mjs)
 mapfile -t PB < <(ls ansible/playbooks/*.yml)
 
 if ada yamllint; then cek "yamllint" yamllint -s .; else skip "yamllint tidak terpasang"; fi
@@ -61,7 +62,10 @@ cek "python parse (${#PY[@]} berkas)" python3 -c 'import ast, sys
 for f in sys.argv[1:]:
     ast.parse(open(f, encoding="utf-8").read(), f)' "${PY[@]}"
 
-if ada node; then cek "node --check app.js" node --check app/assets/app.js; else skip "node tidak terpasang"; fi
+if ada node; then
+  nodelint() { local f; for f in "${JS[@]}"; do node --check "$f" || return 1; done; }
+  cek "node --check (${#JS[@]} berkas)" nodelint
+else skip "node tidak terpasang"; fi
 
 # Render template HAProxy, Keepalived, dan firewall dari inventory, lalu validasi dengan programnya sendiri
 # (sama seperti role memvalidasi sebelum memasang). Inventory disalin tanpa vault; password diganti
