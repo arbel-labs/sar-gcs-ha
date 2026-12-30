@@ -1,0 +1,5 @@
+---
+- name: Perbarui daftar CA tepercaya
+  ansible.builtin.command:
+    argv: [update-ca-certificates, --fresh]
+  changed_when: true

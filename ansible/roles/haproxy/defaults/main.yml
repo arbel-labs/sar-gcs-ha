@@ -1,4 +1,14 @@
 ---
 haproxy_stats_port: 8404
+# Port antar LB untuk saling menyalin hitungan kuota (bagian "peers" di template).
+haproxy_peer_port: 10000
+# Sertifikat + kunci HTTPS di LB, dibuat role tls di ctrl.
+haproxy_sertifikat: /etc/haproxy/tls/lb.pem
+
+# Kuota per 10 detik (cara menghitungnya: komentar di template). Drone normal mengirim 10 laporan (satu per detik), dan
+# paling banyak 50 saat menghabiskan antrean setelah gangguan (drone_sim.py dan simulasi dashboard: 5 per detik).
+haproxy_laporan_per_token: 100
+haproxy_token_salah_per_ip: 30
+
 # Web server yang dikeluarkan dari backend walau masih ada di inventory (dipakai playbooks/scale-in.yml).
 haproxy_exclude_backends: []

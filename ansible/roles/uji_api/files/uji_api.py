@@ -2,7 +2,7 @@
 """
 Uji API: tombol "Uji failover" di dashboard. Dikelola Ansible (role uji_api), jalan di ctrl sebagai user vagrant.
 
-Alur: dashboard di browser → POST http://ctrl:8090/aksi  {"aksi": "stop", "node": "web2"}
+Alur: dashboard di browser → POST https://ctrl:8090/aksi  {"aksi": "stop", "node": "web2"}
       → ctrl menjalankan lewat SSH di web2:  sudo systemctl stop apache2
         (perintah yang sama dengan uji dari terminal, memakai SSH key yang sama dengan Ansible).
 
@@ -16,9 +16,13 @@ Pengaman:
      di browser tidak bisa menekan tombol diam-diam.
   4. Satu aksi pada satu waktu. Semua aksi dicatat ke journal:  journalctl -u uji-api
 
+POST /token-simulasi memberi token drone simulasi (ELANG-1..3) ke dashboard, dengan pengaman nomor 3 yang sama. Token
+itu tidak ditaruh di halaman dashboard, karena halaman itu bisa dibuka siapa saja di jaringan lab.
+
 Pemakaian: uji_api.py /etc/uji-api.json
 """
 import json
+import ssl
 import subprocess
 import sys
 import threading
@@ -221,6 +225,7 @@ def handle_action(req, ip):
 class Handler(BaseHTTPRequestHandler):
     server_version = 'uji-api'
     sys_version = ''
+    timeout = 15  # detik; sambungan yang diam ditutup
 
     def log_message(self, fmt, *args):  # noqa: D401 — GET /status tiap 2 detik terlalu ramai untuk journal
         pass
@@ -272,7 +277,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         if not self.allowed():
             return
-        if self.path != '/aksi':
+        if self.path not in ('/aksi', '/token-simulasi'):
             return self.reply(404, {'ok': False, 'pesan': 'Tidak ada.'})
         if not self.headers.get('Content-Type', '').startswith('application/json'):
             return self.reply(415, {'ok': False, 'pesan': 'Permintaan harus JSON.'})
@@ -286,12 +291,27 @@ class Handler(BaseHTTPRequestHandler):
             req = json.loads(self.rfile.read(length) or b'null')
         except ValueError:
             return self.reply(400, {'ok': False, 'pesan': 'JSON tidak valid.'})
+        if self.path == '/token-simulasi':
+            log(self.client_address[0] + ' meminta token drone simulasi')
+            return self.reply(200, {'ok': True, 'token': CONF['token_simulasi']})
         self.reply(*handle_action(req, self.client_address[0]))
 
 
+class Server(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        # Sambungan putus, atau browser yang belum mempercayai CA lab: cukup satu baris di journal.
+        log(client_address[0] + ' sambungan gagal: ' + repr(sys.exc_info()[1]))
+
+
 def main():
-    server = ThreadingHTTPServer((CONF['listen'], int(CONF['port'])), Handler)
-    log('Uji API siap di http://%s:%s · IP yang diizinkan: %s'
+    server = Server((CONF['listen'], int(CONF['port'])), Handler)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.minimum_version = ssl.TLSVersion.TLSv1_2
+    tls.load_cert_chain(CONF['sertifikat'])
+    # Jabat tangan TLS dikerjakan thread tiap sambungan, bukan saat menerima sambungan: satu pengirim yang diam di
+    # tengah jabat tangan tidak boleh menahan yang lain.
+    server.socket = tls.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+    log('Uji API siap di https://%s:%s · IP yang diizinkan: %s'
         % (CONF['listen'], CONF['port'], ', '.join(sorted(ALLOW_IPS))))
     server.serve_forever()
 

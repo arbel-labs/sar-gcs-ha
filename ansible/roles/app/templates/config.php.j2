@@ -9,11 +9,15 @@ return [
     'db_user'     => '{{ app_db_user }}',
     'db_password' => '{{ app_db_password }}',
 
+    // Token drone (api/telemetry.php): kunci pembuatnya, dan drone yang tokennya sudah diganti (nama => nomor seri).
+    'drone_token_key'  => '{{ drone_token_key }}',
+    'drone_token_seri' => [{% for drone, seri in drone_token_seri.items() %}'{{ drone }}' => {{ seri }}, {% endfor %}],
+
     // Topologi untuk dashboard (api/status.php), diambil dari inventory/hosts.ini.
     // Tambah web4/db4 di inventory → otomatis muncul di dashboard setelah site.yml.
     'vip' => '{{ vip_address }}',
     // Layanan tombol "Uji failover" di ctrl (role uji_api). Browser memanggilnya langsung, bukan lewat VIP.
-    'uji_api' => 'http://{{ hostvars[groups['controller'][0]]['ansible_host'] }}:{{ uji_api_port }}',
+    'uji_api' => 'https://{{ hostvars[groups['controller'][0]]['ansible_host'] }}:{{ uji_api_port }}',
     'lbs' => [
 {% for host in groups['loadbalancers'] %}
         ['name' => '{{ host }}', 'ip' => '{{ hostvars[host]['ansible_host'] }}', 'stats_port' => {{ hostvars[host]['haproxy_stats_port'] }}],

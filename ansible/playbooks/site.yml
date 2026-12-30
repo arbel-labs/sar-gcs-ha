@@ -1,6 +1,7 @@
 ---
 # Membangun seluruh lab. Bisa dijalankan per bagian dengan --tags (lihat README / docs/ROADMAP.md):
 #   common      → semua node (Fase 1)
+#   tls         → CA lab + sertifikat HTTPS untuk LB dan ctrl (Fase 12)
 #   web         → Apache + PHP + kode aplikasi (Fase 2)
 #   haproxy     → load balancer (Fase 2)
 #   keepalived  → VIP / VRRP (Fase 3)
@@ -8,6 +9,7 @@
 #   router      → MySQL Router di web server (Fase 4)
 #   app         → hanya deploy ulang kode aplikasi
 #   uji         → layanan tombol "Uji failover" di dashboard (di ctrl)
+#   token       → token drone uji di .lab/token-drone.json (Fase 12)
 #   backup      → backup terjadwal, restore, dan umur data (di ctrl, Fase 11)
 #
 # Contoh dari Windows:  ./scripts/ctrl.sh ansible-playbook playbooks/site.yml --tags common,web,haproxy
@@ -18,6 +20,13 @@
   roles:
     - role: common
       tags: [common]
+
+- name: CA lab dan sertifikat HTTPS (di ctrl)
+  hosts: controller
+  become: true
+  roles:
+    - role: tls
+      tags: [tls, haproxy, uji]
 
 - name: Repo APT MySQL (DB untuk server, web untuk Router, ctrl untuk MySQL Shell)
   hosts: dbservers:webservers:controller
@@ -78,6 +87,20 @@
   roles:
     - role: uji_api
       tags: [uji]
+
+- name: Token untuk drone uji
+  hosts: controller
+  gather_facts: false
+  tasks:
+    - name: Tulis token ke {{ drone_token_berkas }}
+      ansible.builtin.copy:
+        content: >-
+          {{ dict(drone_terdaftar | zip(drone_terdaftar | map('token_drone', drone_token_key, drone_token_seri)))
+             | to_nice_json }}
+        dest: "{{ drone_token_berkas }}"
+        mode: "0664"  # izin berkas di /vagrant selalu 0664 (Vagrantfile); yang menjaganya folder .lab di laptop
+      no_log: "{{ not (debug_secrets | default(false) | bool) }}"
+      tags: [token]
 
 - name: Backup terjadwal, restore, dan umur data (di ctrl)
   hosts: controller

@@ -1,0 +1,13 @@
+---
+# Sertifikat HTTPS lab. Hasilnya di folder tls_dir (group_vars/all/main.yml) = .lab/tls/ di laptop, tidak ikut git, jadi
+# tetap sama walau VM dibuat ulang.
+#
+# Dibuat ulang kalau belum ada, kalau daftar alamat di bawah berubah, atau kalau sisa umurnya kurang dari tls_sisa_hari.
+# Dibuat ulang = CA baru, jadi browser di laptop harus diberi tahu lagi (README, bagian Keamanan).
+tls_umur_hari: 825
+tls_sisa_hari: 30
+
+# Satu sertifikat per layanan: nama=alamat yang boleh memakainya. Kunci LB tidak bisa dipakai menyamar jadi ctrl.
+tls_layanan:
+  - "lb={{ ([vip_address] + (groups['loadbalancers'] | map('extract', hostvars, 'ansible_host') | list)) | join(',') }}"
+  - "ctrl={{ ansible_host }}"

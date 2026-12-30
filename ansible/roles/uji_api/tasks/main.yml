@@ -19,14 +19,27 @@
     mode: "0755"
   notify: Restart uji-api
 
+- name: Sertifikat HTTPS (dibuat role tls)
+  ansible.builtin.copy:
+    src: "{{ tls_dir }}/ctrl.pem"
+    dest: "{{ uji_api_sertifikat }}"
+    owner: root
+    group: "{{ uji_api_user }}"
+    mode: "0640"
+  diff: false
+  notify: Restart uji-api
+
+# Berisi token drone simulasi, jadi hanya terbaca layanannya dan tidak ditampilkan.
 - name: Konfigurasi Uji API (daftar node dari inventory)
   ansible.builtin.template:
     src: uji-api.json.j2
     dest: "{{ uji_api_conf }}"
     owner: root
-    group: root
-    mode: "0644"
+    group: "{{ uji_api_user }}"
+    mode: "0640"
     validate: python3 -m json.tool %s
+  diff: false
+  no_log: "{{ not (debug_secrets | default(false) | bool) }}"
   notify: Restart uji-api
 
 - name: Service systemd uji-api

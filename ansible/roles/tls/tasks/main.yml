@@ -1,0 +1,25 @@
+---
+# CA lab dan sertifikat untuk LB (dashboard, API) dan ctrl (uji-api). Dipakai CA sendiri karena CA umum seperti Let's
+# Encrypt tidak menerbitkan sertifikat untuk alamat IP jaringan lokal.
+- name: CA lab dan sertifikat server
+  ansible.builtin.command:
+    argv: "{{ ['bash', role_path ~ '/files/buat-sertifikat.sh', tls_dir, tls_umur_hari, tls_sisa_hari, lab_network]
+              + tls_layanan }}"
+  register: tls_hasil
+  changed_when: "'[CHANGED]' in tls_hasil.stdout"
+
+- name: Hasil sertifikat
+  ansible.builtin.debug:
+    msg: "{{ tls_hasil.stdout_lines | default(['dilewati di --check']) }}"
+
+- name: Program di ctrl (curl, Python, Ansible) mempercayai CA lab
+  ansible.builtin.copy:
+    src: "{{ tls_dir }}/ca.crt"
+    dest: /usr/local/share/ca-certificates/gcs-lab.crt
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Perbarui daftar CA tepercaya
+
+- name: Terapkan daftar CA sekarang (dipakai play berikutnya)
+  ansible.builtin.meta: flush_handlers

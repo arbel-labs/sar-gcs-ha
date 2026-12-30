@@ -6,6 +6,26 @@
     update_cache: true
     cache_valid_time: 3600
 
+- name: Folder sertifikat HTTPS (hanya root)
+  ansible.builtin.file:
+    path: "{{ haproxy_sertifikat | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# HTTPS berakhir di LB: LB membuka enkripsinya, lalu meneruskan ke web server lewat jaringan lab. Berkasnya berisi kunci
+# rahasia, jadi isinya tidak boleh tampil di --diff.
+- name: Sertifikat HTTPS (dibuat role tls di ctrl)
+  ansible.builtin.copy:
+    src: "{{ tls_dir }}/lb.pem"
+    dest: "{{ haproxy_sertifikat }}"
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false
+  notify: Reload haproxy
+
 # Daftar backend dibuat dari grup [webservers]. Tambah web4 di inventory → otomatis masuk di sini.
 - name: Konfigurasi HAProxy (divalidasi dengan haproxy -c sebelum dipasang)
   ansible.builtin.template:

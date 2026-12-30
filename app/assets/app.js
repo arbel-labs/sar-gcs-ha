@@ -1361,8 +1361,10 @@
   var STEP = 0.00015;   // jarak tempuh per detik (±16 m/s)
   var DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];   // utara, timur, selatan, barat (dlat, dlon)
   var OUTBOX_MAX = 300;    // laporan yang disimpan tiap drone (5 menit); kalau penuh, yang tertua dibuang
+  var BURST_MAX = 5;       // laporan per detik per drone saat menghabiskan antrean; kuota di HAProxy 10 per detik
   var DRAIN_MS = 30000;    // setelah simulasi berakhir, sisa antrean masih dikirim paling lama selama ini
-  var sim = { running: false, draining: false, timer: null, drones: [], sent: 0, waiting: false, endAt: 0, reason: '' };
+  var sim = { running: false, draining: false, timer: null, drones: [], sent: 0, waiting: false, endAt: 0, reason: '',
+    tokens: null, asking: false };
   var SIM_BUTTONS = ['btn-sim-hero', 'btn-sim-map', 'btn-sim-spot'];
 
   function simAdvance(d) {
@@ -1380,22 +1382,13 @@
     d.rssi = Math.max(-95, Math.round(-45 - distM / 25 - Math.random() * 4));
   }
 
-  // Nomor unik laporan (UUID versi 4). crypto.randomUUID() hanya ada di halaman https, jadi disusun sendiri.
-  function uuid() {
-    var b = window.crypto.getRandomValues(new Uint8Array(16));
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    var hex = Array.prototype.map.call(b, function (x) { return (x + 256).toString(16).slice(1); }).join('');
-    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
-  }
-
   // Laporan masuk antrean drone dulu, dan baru dihapus setelah server menjawab "tersimpan".
   function simReport(d) {
     if (d.outbox.length >= OUTBOX_MAX) { d.outbox.shift(); }
     d.outbox.push({
       at: performance.now(),
       body: {
-        msg_id: uuid(),
+        msg_id: window.crypto.randomUUID(),
         drone_id: d.id,
         lat: Math.round(d.lat * 1e6) / 1e6,
         lon: Math.round(d.lon * 1e6) / 1e6,
@@ -1408,7 +1401,8 @@
   // Kirim antrean satu drone, mulai dari yang tertua. Berhenti di kegagalan pertama; simTick berikutnya mencoba lagi
   // dengan msg_id yang sama, jadi laporan yang ternyata sudah tersimpan tidak tercatat dua kali.
   function simSend(d) {
-    if (d.inflight || d.outbox.length === 0) { return; }
+    if (d.inflight || d.outbox.length === 0 || d.burst >= BURST_MAX) { return; }
+    d.burst++;
     var report = d.outbox[0];
     var ctrl = window.AbortController ? new AbortController() : null;
     var t = setTimeout(function () { if (ctrl) { ctrl.abort(); } }, 2500);
@@ -1416,7 +1410,7 @@
     d.inflight = true;
     fetch('api/telemetry.php', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Drone-Token': sim.tokens[d.id] },
       body: JSON.stringify(report.body),
       signal: ctrl ? ctrl.signal : undefined
     }).then(function (r) {
@@ -1475,6 +1469,7 @@
   }
 
   function simTick() {
+    sim.drones.forEach(function (d) { d.burst = 0; });
     if (sim.draining) {
       sim.drones.forEach(simSend);
       if (simQueued() === 0 || Date.now() >= sim.endAt) { simFinish(); } else { simStatus(sim.reason + ' · ' + simCounts()); }
@@ -1495,10 +1490,31 @@
     simStatus('Simulasi berjalan · ' + simCounts() + ' · sisa ' + clock);
   }
 
+  // Token drone simulasi diminta ke ctrl, yang hanya memberikannya ke laptop lab. Tidak ditaruh di halaman ini, karena
+  // halaman ini bisa dibuka siapa saja.
+  function simLaunch() {
+    if (sim.tokens) { simStart(); return; }
+    if (sim.asking) { return; }
+    sim.asking = true;
+    (uji.url ? ujiFetch('/token-simulasi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }, 6000)
+      : Promise.reject(new Error('alamat ctrl belum diketahui')))
+      .then(function (res) {
+        if (res.code !== 200 || !res.body.ok) { throw new Error('HTTP ' + res.code); }
+        sim.tokens = res.body.token;
+        sim.asking = false;
+        simStart();
+      })
+      .catch(function () {
+        sim.asking = false;
+        simLabel('Hanya dari laptop lab', false);
+        addEvent('warn', 'Simulasi tidak dimulai', 'Token drone simulasi hanya diberikan ctrl ke laptop lab.');
+      });
+  }
+
   function simStart() {
     var starts = [[0.0016, -0.0021], [-0.0019, 0.0013], [0.0023, 0.0022]];
     sim.drones = starts.map(function (o, i) {
-      return { id: 'ELANG-' + (i + 1), lat: BASE.lat + o[0], lon: BASE.lon + o[1], dir: i % 4, leg: 0, legLen: 1, progress: 0, battery: 100 - i * 6, rssi: -50, inflight: false,
+      return { id: 'ELANG-' + (i + 1), lat: BASE.lat + o[0], lon: BASE.lon + o[1], dir: i % 4, leg: 0, legLen: 1, progress: 0, battery: 100 - i * 6, rssi: -50, inflight: false, burst: 0,
         outbox: sim.drones[i] ? sim.drones[i].outbox : [] };   // sisa antrean simulasi sebelumnya ikut dikirim
     });
     clearInterval(sim.timer);   // simulasi sebelumnya mungkin masih mengirim sisa antreannya
@@ -1534,7 +1550,7 @@
 
   SIM_BUTTONS.forEach(function (id) {
     $(id).addEventListener('click', function () {
-      if (sim.running) { simStop('Simulasi dihentikan'); } else { simStart(); }
+      if (sim.running) { simStop('Simulasi dihentikan'); } else { simLaunch(); }
     });
   });
 

@@ -11,6 +11,9 @@ global
     group haproxy
     daemon
     maxconn 2000
+    ssl-default-bind-options ssl-min-ver TLSv1.2
+    # Nama LB ini di bagian "peers" di bawah.
+    localpeer {{ inventory_hostname }}
 
 defaults
     log     global
@@ -23,14 +26,55 @@ defaults
     timeout connect 5s
     timeout client  50s
     timeout server  50s
+    # Pengirim yang membuka sambungan lalu tidak menyelesaikan permintaannya tidak boleh menahan tempat lama-lama.
+    timeout http-request 10s
 
-frontend fe_web
+# Hitungan kiriman laporan drone, untuk kuota di fe_web. Kedua LB saling menyalin isinya, jadi saat VIP pindah pengirim
+# yang sedang dibatasi tetap dibatasi, dan drone yang sudah dikenal tetap dikenal.
+peers kuota
+    bind {{ ansible_host }}:{{ haproxy_peer_port }}
+{% for lb in groups['loadbalancers'] %}
+    server {{ lb }}{{ '' if lb == inventory_hostname else ' ' ~ hostvars[lb]['ansible_host'] ~ ':' ~ haproxy_peer_port }}
+{% endfor %}
+    # gpt0 = 1: token ini pernah dinyatakan sah oleh web server; diingat 1 jam sejak kiriman terakhirnya.
+    # gpc0_rate: kiriman yang tokennya tidak sah, per alamat IP.
+    table token type string len 64 size 20k expire 1h store http_req_rate(10s),gpt0
+    table pengirim type ip size 20k expire 1m store gpc0_rate(10s)
+
+# Port 80 hanya untuk dua hal: cek kesehatan dari Keepalived, dan mengantar orang yang mengetik http:// ke https://.
+# Laporan drone lewat http ditolak, bukan dialihkan: tokennya sudah telanjur lewat tanpa enkripsi, jadi salah
+# pengaturan di drone harus langsung ketahuan.
+frontend fe_http
     bind *:80
     # Dijawab HAProxy sendiri (tidak diteruskan ke web). Dipakai Keepalived untuk cek "HAProxy hidup".
     monitor-uri /lb-health
+    http-request deny deny_status 403 content-type application/json string '{"ok":false,"error":"harus lewat https"}' unless { method GET HEAD }
+    http-request redirect scheme https code 302
+
+frontend fe_web
+    bind *:443 ssl crt {{ haproxy_sertifikat }} alpn h2,http/1.1
     # Tandai LB mana yang meneruskan request: terlihat di dashboard dan di header respons.
     http-request set-header X-Via-LB {{ inventory_hostname }}
-    http-response set-header X-Via-LB {{ inventory_hostname }}
+    http-after-response set-header X-Via-LB {{ inventory_hostname }}
+
+    # Kuota laporan drone. Ditolak di sini (429) sebelum sampai ke web server; drone menyimpan laporannya dan mengirim
+    # lagi nanti. Dua batas, supaya yang membanjiri tidak merugikan drone lain, termasuk yang alamat IP-nya sama:
+    #   1. per alamat IP: setelah {{ haproxy_token_salah_per_ip }} kiriman dalam 10 detik ternyata tidak punya token yang sah, token yang
+    #      belum dikenal tidak diteruskan lagi. Token yang sudah pernah sah tidak terkena batas ini.
+    #   2. per token: paling banyak {{ haproxy_laporan_per_token }} kiriman per 10 detik.
+    # Berlaku untuk semua POST, bukan hanya alamat telemetry.php: alamat yang sama bisa ditulis dengan banyak cara
+    # (//api/telemetry.php, telemetry.php/x), dan memang hanya telemetry.php yang menerima POST.
+{% set tolak = 'deny deny_status 429 content-type application/json string \'{"ok":false,"error":"terlalu banyak kiriman, coba lagi nanti"}\' hdr Retry-After 10' %}
+    acl kirim_laporan method POST
+    acl token_dikenal req.hdr(X-Drone-Token),table_gpt0(kuota/token) gt 0
+    http-request track-sc1 src table kuota/pengirim if kirim_laporan
+    http-request {{ tolak }} if { sc1_gpc0_rate gt {{ haproxy_token_salah_per_ip }} } !token_dikenal
+    http-request track-sc0 req.hdr(X-Drone-Token) table kuota/token if kirim_laporan
+    http-request {{ tolak }} if { sc0_http_req_rate gt {{ haproxy_laporan_per_token }} }
+    # telemetry.php menandai balasannya kalau tokennya benar. POST lain, apa pun balasannya, dihitung tidak sah.
+    acl token_sah res.hdr(X-Token-Drone) sah
+    http-response sc-set-gpt0(0) 1 if { sc0_tracked } token_sah
+    http-response sc-inc-gpc0(1) if { sc1_tracked } !token_sah
     default_backend be_web
 
 backend be_web

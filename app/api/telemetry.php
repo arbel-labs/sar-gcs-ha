@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /**
  * API telemetry drone.
- *   POST /api/telemetry.php   body JSON:
+ *   POST /api/telemetry.php   header X-Drone-Token: token milik drone itu, body JSON:
  *        {"msg_id":"<UUID>","age_s":0,"drone_id":"SCOUT-1","lat":-6.2,"lon":106.8,"battery":90,"rssi":-60}
  *        → ditulis lewat port RW Router (PRIMARY). Balasan menyebut web server & node DB yang menulis.
  *        msg_id = nomor unik laporan, dibuat pengirim. Kiriman ulang dengan nomor yang sama tidak menambah baris.
@@ -15,7 +15,12 @@ declare(strict_types=1);
  * Arti kode balasan POST bagi pengirim yang punya antrean:
  *   201 tersimpan, 200 ternyata sudah tersimpan sebelumnya → hapus dari antrean
  *   400/422 isi laporan salah → buang, dikirim ulang pun tetap ditolak
+ *   401 tanpa token, 403 token salah → simpan; laporannya tidak salah, tokennya yang harus dibetulkan
+ *   429 terlalu banyak kiriman (dijawab HAProxy, tidak sampai ke sini) → simpan, kirim lagi nanti
  *   503 atau tidak ada balasan → simpan, kirim lagi dengan msg_id yang sama
+ *
+ * Balasan untuk kiriman yang tokennya benar membawa header "X-Token-Drone: sah". HAProxy memakainya untuk kuota: POST
+ * tanpa header itu dihitung sebagai kiriman dengan token salah dari alamat IP tersebut.
  */
 require __DIR__ . '/../db.php';
 
@@ -48,6 +53,27 @@ function respond(int $code, array $body): void
     exit;
 }
 
+/** Nama drone di laporan, atau string kosong kalau tidak ada. */
+function drone_id(array $in): string
+{
+    return is_scalar($in['drone_id'] ?? null) ? trim((string) $in['drone_id']) : '';
+}
+
+/**
+ * Token yang seharusnya dimiliki satu drone: HMAC-SHA256 dari namanya, dengan kunci yang hanya ada di server. Karena
+ * dihitung dari nama, token satu drone tidak bisa dipakai mengirim atas nama drone lain. Rumus yang sama ada di
+ * ansible/playbooks/filter_plugins/gcs.py, yang membuat token untuk dibagikan.
+ */
+function drone_token(string $droneId): string
+{
+    $cfg = app_config();
+    $key = (string) ($cfg['drone_token_key'] ?? '');
+    if ($key === '') {
+        throw new RuntimeException('drone_token_key belum ada di config.php: jalankan role app');
+    }
+    return hash_hmac('sha256', $droneId . "\n" . (int) ($cfg['drone_token_seri'][$droneId] ?? 1), $key);
+}
+
 /** Angka dalam rentang [$min, $max]; selain itu (termasuk teks dan tak hingga) null. */
 function number_in(mixed $value, float $min, float $max): ?float
 {
@@ -67,7 +93,7 @@ function parse_report(array $in): array|string
 {
     $r = [];
 
-    $droneId = is_scalar($in['drone_id'] ?? null) ? trim((string) $in['drone_id']) : '';
+    $droneId = drone_id($in);
     if (preg_match('/^\P{C}{1,32}$/u', $droneId) !== 1) {
         return 'drone_id wajib, 1-32 karakter';
     }
@@ -165,10 +191,19 @@ $who = ['served_by' => $servedBy, 'via_lb' => $viaLb];
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 try {
     if ($method === 'POST') {
+        $token = (string) ($_SERVER['HTTP_X_DRONE_TOKEN'] ?? '');
+        if ($token === '') {
+            header('WWW-Authenticate: X-Drone-Token');
+            respond(401, ['ok' => false] + $who + ['error' => 'butuh token drone (header X-Drone-Token)']);
+        }
         $in = json_decode(file_get_contents('php://input') ?: '', true);
         if (!is_array($in)) {
             respond(400, ['ok' => false] + $who + ['error' => 'body harus JSON']);
         }
+        if (!hash_equals(drone_token(drone_id($in)), $token)) {
+            respond(403, ['ok' => false] + $who + ['error' => 'token tidak cocok dengan drone_id']);
+        }
+        header('X-Token-Drone: sah');
         $report = parse_report($in);
         if (is_string($report)) {
             respond(422, ['ok' => false] + $who + ['error' => $report]);

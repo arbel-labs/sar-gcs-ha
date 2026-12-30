@@ -46,6 +46,23 @@ router_ro_port: 6447
 router_db_user: gcsrouter
 router_db_password: "{{ vault_router_db_password }}"
 
+# --- HTTPS (role tls, haproxy, uji_api) ---
+# CA lab dan sertifikat server. Di laptop: .lab/tls/ (tidak ikut git).
+tls_dir: /vagrant/.lab/tls
+
+# --- Token drone ---
+# Tiap drone punya token sendiri: HMAC-SHA256 dari namanya, dengan kunci di vault. Web server menghitung ulang token itu dari
+# nama drone di laporan, jadi drone baru cukup diberi token; tidak ada daftar yang harus disalin ke semua server.
+drone_token_key: "{{ vault_drone_token_key }}"
+# Token hilang atau dicuri: naikkan nomor serinya (bawaan 1), misalnya {SCOUT-2: 2}, lalu jalankan
+# site.yml --tags app,uji,token. Token lama drone itu langsung tidak berlaku; drone lain tidak terpengaruh.
+drone_token_seri: {}
+# Drone yang tokennya ditulis ke drone_token_berkas, dipakai tests/drone_sim.py. Drone baru: tambahkan namanya.
+drone_terdaftar: "{{ range(1, 21) | map('regex_replace', '^', 'SCOUT-') | list }}"
+drone_token_berkas: /vagrant/.lab/token-drone.json
+# Drone simulasi di dashboard. Tokennya diberikan uji-api di ctrl, dan hanya ke laptop lab.
+drone_simulasi: [ELANG-1, ELANG-2, ELANG-3]
+
 # --- Tombol uji failover di dashboard (role uji_api, jalan di ctrl) ---
 # Laptop Windows (host VirtualBox) di jaringan lab: satu-satunya alamat luar yang boleh menekan tombol uji.
 lab_host_ip: 192.168.10.1
