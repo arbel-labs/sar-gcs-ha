@@ -447,6 +447,8 @@ Tujuan: HA sungguhan, server cadangan ada di mesin fisik lain. Butuh laptop angg
 - [ ] `matriks.py` lengkap + skenario baru di kondisi akhir; tabel sebelum → sesudah di `docs/hasil/`.
 - [ ] web4 dan db4 dibangun dan diuji dengan firewall aktif (belum pernah sejak Fase 12).
 - [ ] Mengubah pengaturan MySQL me-restart node DB bergiliran, bukan ketiganya sekaligus (handler `Restart mysql`).
+- [ ] Sisa Fase 13: dashboard dicoba dengan lebih dari 20 drone, dan suara peringatan tetap tepat waktu di tab yang
+  tersembunyi lebih dari 5 menit.
 - [ ] README, `catatan-analisis.md`, `CLAUDE.md` diperbarui.
 - [ ] Laporan pengembangan (docx) final.
 - [ ] Putuskan video: tetap, rekaman tambahan, atau rekam ulang.
