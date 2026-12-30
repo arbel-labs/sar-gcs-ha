@@ -17,6 +17,7 @@ JUDUL = {  # urutan di sini = urutan baris tabel
     'db-partisi': 'Primary DB terputus dari dua node DB lain',
     'db-quorum': 'Quorum DB hilang (jaringan putus, satu MySQL crash, satu macet)',
     'gabungan': 'Keepalived lb1 + primary DB mati bersamaan',
+    'salah-hapus': 'Salah hapus: laporan drone dihapus di primary DB',
 }
 # (label di tabel, kunci di trial['waktu']). Yang pertama terisi dipakai sebagai waktu utama di tabel perbandingan.
 RUSAK = (('client pindah ke lb2', 'vip_pindah_s'), ('web2 DOWN di HAProxy', 'web_down_s'),
@@ -24,7 +25,8 @@ RUSAK = (('client pindah ke lb2', 'vip_pindah_s'), ('web2 DOWN di HAProxy', 'web
          ('lb1 melepas VIP', 'lb1_lepas_s'), ('lb2 MASTER', 'lb2_master_s'), ('mysqld berhenti', 'shutdown_s'),
          ('quorum hilang', 'quorum_hilang_s'))
 PULIH = (('client kembali ke lb1', 'vip_kembali_s'), ('web2 UP', 'web_up_s'), ('DB ONLINE lagi', 'rejoin_s'),
-         ('lb1 MASTER lagi', 'lb1_master_s'), ('semua DB ONLINE lagi lewat db-recover.yml', 'cluster_pulih_s'))
+         ('lb1 MASTER lagi', 'lb1_master_s'), ('semua DB ONLINE lagi lewat db-recover.yml', 'cluster_pulih_s'),
+         ('laporan kembali lewat restore.yml', 'baris_kembali_s'))
 
 
 def fmt(v, d=2):
@@ -192,6 +194,14 @@ nomor unik, kiriman ulangnya akan menjadi data ganda.
 Selama primary terpotong dari dua node lain, node itu terus dicoba ditulisi langsung (bukan lewat VIP):
 
 {tabel_terpotong(terpotong)}"""
+    if by.get('salah-hapus'):
+        md += f"""
+Laporan yang sengaja dihapus di primary (langsung tersalin ke semua node), lalu dikembalikan `restore.yml` dari backup
+dan binlog selagi drone tetap mengirim:
+
+{tabel(['Putaran', 'Dihapus', 'Dikembalikan', 'Lama restore.yml (s)'],
+       [[t['putaran'], t['dihapus']['dihapus'], t['dihapus']['dikembalikan'], fmt(t['waktu']['baris_kembali_s'])]
+        for t in by['salah-hapus']])}"""
     sebelum = per_skenario(muat(hasil / folder / 'sebelum' / 'matriks.json'))
     if set(sebelum) & set(by):
         md += f"""

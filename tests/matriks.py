@@ -58,6 +58,7 @@ PRE = 5     # detik pengukur jalan sebelum aksi (garis dasar)
 HOLD = 5    # detik keadaan "rusak" dipertahankan setelah sistem pulih sendiri
 POST = 5    # detik pengukur tetap jalan setelah semua kembali normal
 AMATI = 12  # detik pengamatan untuk proses yang crash lalu dinyalakan lagi otomatis
+KUMPUL = 20  # detik laporan dikumpulkan sebelum dihapus (skenario salah-hapus)
 
 
 def log(msg):
@@ -125,6 +126,11 @@ def sql(inv, node, perintah):
     if r.returncode:
         raise RuntimeError(f'SQL di {node} gagal (rc {r.returncode}): {r.stderr.strip()[:300]}')
     return r.stdout.splitlines()
+
+
+def jadwal_backup(verb):
+    unit = ['gcs-backup.timer'] + (['gcs-backup.service'] if verb == 'stop' else [])
+    subprocess.run(['sudo', '-n', 'systemctl', verb, *unit], capture_output=True, timeout=60, check=False)
 
 
 def warm_ssh(inv):
@@ -648,6 +654,30 @@ def sk_gabungan(inv, args):
                       'rejoin_s': back['online'] - t_r}}
 
 
+def sk_salah_hapus(inv, args):
+    """Laporan yang baru masuk dihapus di PRIMARY (langsung tersalin ke semua node), lalu dikembalikan restore.yml dari
+    backup + binlog, selagi drone tetap mengirim. Yang dihapus hanya laporan buatan percobaan ini."""
+    utama = fresh_status(inv)['db']['primary']
+    id_awal = id_terakhir(inv)
+    time.sleep(KUMPUL)
+    t_a = time.time()
+    dihapus = int(sql(inv, utama, f"DELETE FROM telemetry WHERE id > {id_awal} AND drone_id LIKE 'SCOUT-%'; "
+                                  'SELECT ROW_COUNT()')[0])
+    if not dihapus:
+        raise RuntimeError('tidak ada laporan yang terhapus, percobaan tidak sah')
+    time.sleep(HOLD)  # laporan yang masuk SETELAH penghapusan juga tidak boleh hilang
+    t_r = time.time()
+    r = subprocess.run(['ansible-playbook', 'playbooks/restore.yml', '-e', 'sebelum=terakhir', '-e', 'terapkan=true'],
+                       cwd=ROOT / 'ansible', capture_output=True, text=True, timeout=900, check=False,
+                       env={**os.environ, 'ANSIBLE_CONFIG': str(ROOT / 'ansible' / 'ansible.cfg')})
+    m = re.search(r'\[CHANGED\] ([\d.]+) baris\s+dikembalikan', r.stdout)
+    if r.returncode or not m:
+        raise RuntimeError(f'restore.yml rc {r.returncode}: {r.stdout[-1500:]}')
+    return {'aksi': f'DELETE {dihapus} laporan di {utama} (primary); lalu restore.yml', 'target': utama, 't_aksi': t_a,
+            't_pulih': t_r, 'dihapus': {'dihapus': dihapus, 'dikembalikan': int(m[1].replace('.', ''))},
+            'waktu': {'baris_kembali_s': time.time() - t_r}}
+
+
 SKENARIO = {  # urutan jalan di tiap putaran; judul untuk tabel ada di matriks_laporan.py
     'normal': sk_normal,
     'web': sk_web,
@@ -662,6 +692,7 @@ SKENARIO = {  # urutan jalan di tiap putaran; judul untuk tabel ada di matriks_l
     'db-partisi': sk_partisi,
     'db-quorum': sk_quorum,
     'gabungan': sk_gabungan,
+    'salah-hapus': sk_salah_hapus,
     'lb-listrik': sk_listrik,
 }
 BUTUH_LAPTOP = {'lb-listrik'}  # tidak ikut kalau --only tidak diisi
@@ -701,11 +732,13 @@ def run_trial(inv, args, out, name, rnd):
         'skenario': name, 'putaran': rnd, 'mulai': datetime.fromtimestamp(t_start).isoformat(timespec='seconds'),
         'aksi': res['aksi'], 'target': res.get('target'), 'primary_baru': res.get('primary_baru'),
         'pemegang_vip': res.get('pemegang_vip'), 'terpotong': res.get('terpotong'),
+        'dihapus': res.get('dihapus'),
         'waktu': {k: round(v, 2) for k, v in res['waktu'].items()},
         'baca': summarize(baca, t_r),
         'tulis': summarize(tulis_rows, t_r, tulis_rounds),
         'laporan': periksa_laporan(inv, m.tulis, id_awal),
         'per_web': {}, 'per_lb': {}, 'per_db': {},
+        't_aksi': round(t_a - t_start, 2) if t_a else None,  # detik sejak 'mulai'
         't_pulih': round(t_r - t_a, 2) if t_r else None,
         'jurnal': [f'{t - t_a:+.2f} {lb}: {pesan}' for t, lb, pesan in kejadian],  # detik sejak aksi
         'csv': [m.baca.name, m.tulis.name],
@@ -797,6 +830,9 @@ def main():
     plan += [(n, r) for r in range(args.mulai, args.rounds + 1) for n in SKENARIO if n in names and n != 'normal']
 
     warm_ssh(inv)
+    # Backup terjadwal ditahan selama pengukuran: ia memakai CPU ctrl, tempat kedua pengukur berjalan. Timer yang
+    # dinyalakan lagi langsung menjalankan backup yang tertunda.
+    jadwal_backup('stop')
     data = load_json(out)
     rusak = []
     log(f"{len(plan)} percobaan: {', '.join(f'{n}-r{r}' for n, r in plan)}")
@@ -813,6 +849,7 @@ def main():
     finally:
         log('Memastikan semua layanan menyala lagi ...')
         restore_all(inv)
+        jadwal_backup('start')
         tulis_laporan(data)
     if rusak:
         log(f'[GAGAL] data tidak utuh di: {", ".join(rusak)}')
