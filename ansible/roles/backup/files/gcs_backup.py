@@ -17,6 +17,7 @@ Penanda [OK] [CHANGED] [INFO] [WARN] [FATAL] dibaca Ansible, sama seperti skrip 
 import argparse
 import atexit
 import configparser
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -28,6 +29,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -560,6 +562,47 @@ def batas_putar(folder, berkas, dari, gtid):
     raise Gagal(f'transaksi {gtid} tidak ditemukan di {", ".join(berkas)}')
 
 
+def gabungkan(keluaran, per=1000):
+    """Satukan transaksi kecil dari mysqlbinlog: satu commit per `per` transaksi. Setiap commit menunggu disk, dan tiap
+    laporan drone adalah satu transaksi, jadi tanpa ini lamanya pemutaran = jumlah laporan x waktu tulis disk.
+
+    Transaksi baru diteruskan setelah lengkap sampai COMMIT. Yang terpotong (node mati saat menulisnya) dibuang, seperti
+    yang dilakukan MySQL. Kalau pemutaran gagal di tengah jalan, seluruh pemulihan batal, jadi hasilnya tidak pernah
+    setengah-setengah."""
+    penutup, perintah, transaksi, belum = b';', [], None, 0
+    yield b'SET autocommit = 0;\n'
+    for baris in keluaran:
+        if not perintah and (baris.startswith(b'#') or not baris.strip()):
+            continue
+        perintah.append(baris)
+        if not (perintah[0].startswith(b'DELIMITER ') or baris.rstrip().endswith(penutup)):
+            continue  # satu perintah bisa beberapa baris
+        teks, perintah = b''.join(perintah), []
+        isi = teks.split(b'/*', 1)[0].strip()
+        if isi == b'BEGIN':  # BEGIN tidak diteruskan: perintah itu sendiri men-commit yang sebelumnya
+            transaksi = []
+        elif isi == b'ROLLBACK':
+            transaksi = None
+        elif isi == b'COMMIT':
+            yield from transaksi or ()
+            transaksi, belum = None, belum + 1
+        elif transaksi is not None:
+            transaksi.append(teks)
+        elif teks.startswith((b'SET TIMESTAMP=', b'SET @@session.')):
+            yield teks
+        elif not teks.startswith(b'SET @@SESSION.GTID_NEXT'):  # ditolak MySQL di tengah transaksi, dan tidak dipakai
+            if belum:  # perintah lain (mis. ALTER TABLE) dijalankan di antara dua transaksi, bukan di dalamnya
+                yield b'COMMIT' + penutup + b'\n'
+                belum = 0
+            yield teks
+            if teks.startswith(b'DELIMITER '):
+                penutup = teks.split()[1]
+        if belum == per:
+            yield b'COMMIT' + penutup + b'\n'
+            belum = 0
+    yield b'COMMIT' + penutup + b'\n'
+
+
 def putar_ulang(folder, berkas, dari, awal, akhir, utama, admin):
     """Jalankan lagi semua perubahan sejak backup, berhenti tepat sebelum posisi `akhir`, di schema pemulihan.
 
@@ -572,18 +615,34 @@ def putar_ulang(folder, berkas, dari, awal, akhir, utama, admin):
         + f"DROP USER IF EXISTS {siapa}; CREATE USER {siapa} IDENTIFIED BY '{password}'; "
           f'GRANT ALL ON `{PULIH}`.* TO {siapa}; '
           f'GRANT REPLICATION_APPLIER, SESSION_VARIABLES_ADMIN ON *.* TO {siapa}', admin)
-    p = subprocess.Popen(['mysqlbinlog', '--no-defaults', f'--rewrite-db={DB}->{PULIH}', f'--database={PULIH}',
-                          '--skip-gtids', '--disable-log-bin', f'--exclude-gtids={dari}',
-                          *([f'--start-position={awal}'] if awal else []), f'--stop-position={akhir}',
-                          *[os.path.join(folder, b) for b in berkas]], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    r = subprocess.run(['mysql', f'--defaults-extra-file={berkas_login(AKUN_PULIH, password)}', '-h', utama['ip'],
-                        '--binary-mode'], stdin=p.stdout, capture_output=True, text=True, timeout=3600, check=False)
-    p.stdout.close()
-    galat = p.stderr.read().decode()
-    if r.returncode:
-        raise Gagal(f'pemutaran binlog dihentikan MySQL, tabel asli tidak tersentuh: {r.stderr.strip()[-300:]}')
-    if p.wait():
-        raise Gagal(f'mysqlbinlog: {galat.strip()[-300:]}')
+    with tempfile.TemporaryFile() as galat_baca, tempfile.TemporaryFile() as galat_tulis:
+        baca = subprocess.Popen(['mysqlbinlog', '--no-defaults', f'--rewrite-db={DB}->{PULIH}', f'--database={PULIH}',
+                                 '--skip-gtids', '--disable-log-bin', f'--exclude-gtids={dari}',
+                                 *([f'--start-position={awal}'] if awal else []), f'--stop-position={akhir}',
+                                 *[os.path.join(folder, b) for b in berkas]], stdout=subprocess.PIPE, stderr=galat_baca)
+        tulis = subprocess.Popen(['mysql', f'--defaults-extra-file={berkas_login(AKUN_PULIH, password)}', '-h',
+                                  utama['ip'], '--binary-mode'], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                 stderr=galat_tulis)
+        batas = threading.Timer(3600, tulis.kill)
+        batas.start()
+        try:
+            with contextlib.suppress(BrokenPipeError), tulis.stdin:  # MySQL berhenti duluan: alasannya dibaca di bawah
+                tulis.stdin.writelines(gabungkan(baca.stdout))
+            if tulis.wait():
+                raise Gagal('pemutaran binlog dihentikan MySQL, tabel asli tidak tersentuh: '
+                            + (ekor(galat_tulis) or 'tidak selesai dalam 1 jam'))
+            if baca.wait():
+                raise Gagal(f'mysqlbinlog: {ekor(galat_baca)}')
+        finally:
+            batas.cancel()
+            for p in (baca, tulis):
+                p.kill()
+                p.wait()
+
+
+def ekor(berkas):
+    berkas.seek(0)
+    return berkas.read().decode(errors='replace').strip()[-300:]
 
 
 KOLOM = f"""SELECT COALESCE(GROUP_CONCAT(COLUMN_NAME, ' ', COLUMN_TYPE ORDER BY ORDINAL_POSITION), '')
