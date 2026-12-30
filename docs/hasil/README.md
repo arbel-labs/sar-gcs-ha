@@ -21,6 +21,8 @@ Penamaan: `fase<N>-<skenario>.<ext>`, misalnya:
   baru) dan `fase10/sebelum/` (batas waktu bawaan). Kolom CSV tulis sejak Fase 10: `msg_id`, `umur_s`, status `antre`
 - `fase11-backup-restore.md` — backup, restore, salah hapus, umur data, binlog rusak (analisis); tabel skenario salah hapus
   `fase11-matriks.md` (otomatis dari `tests/matriks.py --only salah-hapus --folder fase11`); data mentah `fase11/`
+- `fase12-keamanan.md` — firewall, token drone, HTTPS, kuota, akun Router (analisis); matriks lengkap dengan firewall aktif
+  `fase12-matriks.md` (otomatis dari `tests/matriks.py --folder fase12`); data mentah `fase12/`
 - `uji-matriks.md` dan `uji/` — keluaran bawaan `tests/matriks.py` untuk uji coba, tidak ikut git
 - `screenshot/` — tangkapan layar dashboard, stats HAProxy, terminal
 

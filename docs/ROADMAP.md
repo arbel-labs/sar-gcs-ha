@@ -1,7 +1,7 @@
 # Roadmap — HA GCS Backend (Jarkom Lanjut)
 
-v7 · 30 Des 2026 · Fase 1–11 selesai dan lulus (bukti di `docs/hasil/`). Fase 12–16 = pengembangan lanjutan:
-keamanan, dashboard, dan monitoring.
+v8 · 30 Des 2026 · Fase 1–12 selesai dan lulus (bukti di `docs/hasil/`). Fase 13–16 = pengembangan lanjutan:
+dashboard dan monitoring.
 
 Aturan main: satu fase dianggap selesai kalau semua **Cek lulus** terpenuhi, buktinya disimpan di
 `docs/hasil/`, lalu di-commit. Jangan lompat fase, karena tiap fase berdiri di atas fase sebelumnya.
@@ -91,13 +91,13 @@ Tujuan: request ke lb1 dibagi round robin ke web1–web3; web yang mati otomatis
 
 ```bash
 ./scripts/ctrl.sh ansible-playbook playbooks/site.yml --tags common,web,haproxy
-./tests/lb_distribution.sh http://192.168.10.11/whoami.php 30
+./tests/lb_distribution.sh https://192.168.10.11/whoami.php 30
 ```
 
-- [x] Buka `http://192.168.10.11` (dashboard; DB memang belum ada) dan `http://192.168.10.11:8404/stats`.
+- [x] Buka `https://192.168.10.11` (dashboard; DB memang belum ada) dan `http://192.168.10.11:8404/stats`.
 - [x] Matikan satu web: `vagrant ssh web2 -c "sudo systemctl stop apache2"`, ulangi uji distribusi, nyalakan lagi.
 - [x] Benchmark 3 skenario (P8):
-  `./scripts/ctrl.sh env LB_URL=http://192.168.10.11 bash /vagrant/tests/bench.sh normal` lalu ulangi dengan web2 mati (`... bench.sh web2-mati`).
+  `./scripts/ctrl.sh env LB_URL=https://192.168.10.11 bash /vagrant/tests/bench.sh normal` lalu ulangi dengan web2 mati (`... bench.sh web2-mati`).
 
 **Cek lulus:**
 - 30 request terbagi ±rata ke web1/2/3
@@ -140,7 +140,7 @@ MySQL Router di tiap web.
 
 **Cek lulus:**
 - `status.yml` → 3 member ONLINE, 1 PRIMARY
-- Dashboard `http://192.168.10.10` menampilkan "DB primary" dan tabel telemetry terisi saat `drone_sim.py` jalan
+- Dashboard `https://192.168.10.10` menampilkan "DB primary" dan tabel telemetry terisi saat `drone_sim.py` jalan
 - Matikan primary saat `drone_sim.py` jalan: `vagrant ssh db1 -c "sudo systemctl stop mysql"` → kolom `→dbX`
   berganti ke primary baru dan data tetap masuk; catat tulis gagal + lama gangguan
 - Nyalakan lagi (`sudo systemctl start mysql`) → db1 biasanya rejoin sendiri sebagai SECONDARY
@@ -360,19 +360,37 @@ lama sama persis. `site.yml` run kedua `changed=0`, `lint.sh` lulus di ctrl.
 
 ## Fase 12 — Keamanan
 
-Tujuan: hanya lalu lintas yang dibutuhkan yang diizinkan, dan hanya drone sah yang bisa mengirim laporan.
+Tujuan: hanya lalu lintas yang dibutuhkan yang diizinkan, dan hanya drone sah yang bisa mengirim laporan. Selesai
+2026-12-30, bukti: `docs/hasil/fase12-keamanan.md`.
 
-- [ ] Role `firewall` (nftables) per peran. eth0 (NAT Vagrant) tetap boleh SSH supaya `vagrant ssh` tidak
-  terkunci; dipasang satu node demi satu dengan cek koneksi.
-- [ ] Token per drone (di vault) untuk `POST /api/telemetry.php` + rate limit di HAProxy (stick-table → 429).
-- [ ] HTTPS di HAProxy dengan CA lab; uji-api ikut HTTPS (browser memblokir panggilan http dari halaman https).
-- [ ] MySQL Router dibootstrap dengan akun khusus, password tidak lewat argumen perintah.
+- [x] Role `firewall` (nftables) per peran. eth0 (NAT Vagrant) tetap boleh SSH supaya `vagrant ssh` tidak
+  terkunci; dipasang satu node demi satu dengan cek koneksi, dan node kembali sendiri ke aturan lama kalau ceknya gagal.
+  Daftar portnya memakai PR #1 di GitHub (firewall `ufw`) sebagai acuan; PR itu sendiri tidak digabung.
+- [x] Token per drone untuk `POST /api/telemetry.php` + rate limit di HAProxy (stick-table → 429). Yang ada di vault satu
+  kunci; token tiap drone dihitung dari kunci itu dan nama drone-nya.
+- [x] HTTPS di HAProxy dengan CA lab; uji-api ikut HTTPS (browser memblokir panggilan http dari halaman https).
+- [x] MySQL Router dibootstrap dengan akun khusus, password tidak lewat argumen perintah.
+- [x] Sisa Fase 11: pemulihan salah hapus menyimpan banyak laporan per commit, dan binlog tidak lagi membesar saat lab
+  diam (Router menulis tanda hadir tiap 300 s, bukan ±7 s).
+
+```bash
+vagrant provision ctrl                                            # lab lama: menambah rahasia baru ke vault
+./scripts/ctrl.sh ansible-playbook playbooks/site.yml
+./scripts/ctrl.sh python3 /vagrant/tests/keamanan.py port token banjir pindah
+```
 
 **Cek lulus:**
 - Port scan dari laptop dan ctrl: hanya port yang diizinkan terbuka di tiap peran
 - Telemetry tanpa token → 401, token salah → 403, banjir request → 429 tanpa mengganggu drone lain
 - Dashboard + tombol uji jalan lewat HTTPS
 - Matriks Fase 7 tetap lulus dengan firewall aktif
+
+Hasil: dari 72 pasangan node dan dari laptop, hanya port yang diizinkan yang terbuka. Tiga aturan firewall yang sengaja
+salah dibatalkan sendiri. Satu drone yang membanjiri dengan 4.991 kiriman hanya diteruskan 100, dan 48 dari 48 laporan
+drone lain masuk. Matriks 40 percobaan dengan semuanya aktif: 6.336 laporan dibuat, 0 hilang, 0 ganda. Binlog saat lab
+diam turun dari ±32 menjadi 0,5 MB per jam. Setelah lab dimatikan dan dinyalakan lagi, firewall dan HTTPS aktif sendiri
+(`[SIAP]` dalam 576 s), dan uji token, HTTPS, dan port lulus lagi. `site.yml` sesudahnya `changed=0`, `lint.sh` lulus. Yang
+belum diuji: VM yang benar-benar baru (web4, db4) dengan firewall.
 
 ## Fase 13 — Dashboard GCS dan performa
 

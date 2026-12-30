@@ -181,7 +181,7 @@ selesai satu fase (Claude Code diminta mencatat di sini).
 ## Dashboard "Pusat Kendali GCS"
 
 - **Satu halaman untuk semua orang.** Sebelumnya ada 3 halaman terpisah (dashboard teks, stats HAProxy bawaan,
-  `whoami.php` untuk skrip). Sekarang publik cukup membuka `http://192.168.10.10`: status dalam bahasa awam,
+  `whoami.php` untuk skrip). Sekarang publik cukup membuka `https://192.168.10.10`: status dalam bahasa awam,
   grafik, daftar server, peta drone, linimasa kejadian, dan panduan. Stats HAProxy tetap ada untuk teknisi.
 - **Dashboard ikut lewat jalur yang sama dengan drone.** Tiap detik browser meminta `api/status.php` lewat VIP,
   jadi permintaan dashboard sendiri juga dibagi HAProxy dan bisa dilayani web mana pun. Kartu "Permintaan
@@ -627,18 +627,82 @@ Bukti dan angka: `docs/hasil/fase11-backup-restore.md`; tabel lengkap `docs/hasi
   keduanya hanya berlaku dari ctrl. Kalau salah satunya bocor, kerusakannya terbatas. Login admin DB tidak ditaruh di
   berkas konfigurasi program ini; ia hanya diambil dari vault selama playbook jalan. Analogi: petugas kebersihan memegang
   kunci ruang yang dibersihkannya, bukan kunci induk gedung.
-- **Makin lama jarak backup terakhir, makin lama pemulihannya.** Semua laporan sesudah backup harus diputar ulang satu per
-  satu, 24–54 ms per laporan. Beberapa ratus laporan selesai dalam hitungan detik, tetapi 6 jam laporan dari tiga drone
-  diperkirakan butuh setengah sampai satu jam. Itu sebabnya backup dibuat berkala, bukan sekali saja. Analogi: kalau foto
-  papan diambil jam 9 dan papannya terhapus jam 9.05, cukup menonton rekaman 5 menit. Kalau terhapus jam 3 sore, yang
-  harus ditonton 6 jam.
+- **Makin lama jarak backup terakhir, makin lama pemulihannya.** Semua laporan sesudah backup harus diputar ulang. Itu
+  sebabnya backup dibuat berkala, bukan sekali saja. Analogi: kalau foto papan diambil jam 9 dan papannya terhapus jam
+  9.05, cukup menonton rekaman 5 menit. Kalau terhapus jam 3 sore, yang harus ditonton 6 jam.
+- **Memutar ulangnya dipercepat di Fase 12.** Dulu tiap laporan disimpan ke disk sendiri-sendiri (16–46 ms per laporan).
+  Sekarang 1.000 laporan ditulis dulu, baru disimpan sekali (±5 ms). Yang lambat memang bukan menulisnya, melainkan
+  menunggu disk memastikan tulisannya aman. Analogi: memasukkan 1.000 surat ke kotak pos dalam satu kali jalan, bukan
+  1.000 kali bolak-balik.
 - **Batas yang masih ada.** Backup dan database ada di disk laptop yang sama, jadi laptop yang rusak atau hilang membawa
   keduanya. Untuk sistem sungguhan, salinannya harus ada di tempat lain (aturan 3-2-1: tiga salinan, dua jenis media,
   satu di lokasi lain). Baris yang *diubah* (`UPDATE`) juga belum dikembalikan otomatis, hanya yang dihapus.
 
+## Keamanan (Fase 12)
+
+Bukti dan angka: `docs/hasil/fase12-keamanan.md`; matriks setelah firewall aktif `docs/hasil/fase12-matriks.md`.
+
+- **Tiga pertanyaan yang berbeda.** Firewall menjawab "siapa yang boleh mengetuk pintu mana?". HTTPS menjawab "apakah
+  percakapannya bisa disadap, dan benarkah ini servernya?". Token menjawab "siapa yang mengirim laporan ini?". Kalau salah
+  satu tidak ada, dua yang lain tidak menggantikannya. Analogi: gedung kantor punya satpam di pintu, telepon yang tidak
+  bisa disadap, dan kartu pegawai.
+- **Firewall: yang diizinkan hanya yang tertulis.** Semua yang tidak ada di daftar ditolak. Database hanya menerima web,
+  node DB lain, dan ctrl; web hanya menerima LB. Penyerang yang berhasil masuk ke satu drone tidak bisa langsung
+  mengetuk database. Aturannya diambil dari inventory, jadi web4 yang ditambahkan otomatis ikut diizinkan. Analogi:
+  daftar tamu per ruangan, bukan daftar orang yang dilarang.
+- **Memasang firewall dari jauh bisa mengunci diri sendiri di luar.** Kalau aturan baru salah dan memutus SSH, Ansible
+  tidak bisa lagi masuk untuk membetulkannya. Karena itu tiap node memasang alarm 60 detik sebelum memakai aturan baru.
+  Ansible harus masuk lagi lewat sambungan baru dan membuktikan lab tetap sehat, baru alarmnya dimatikan. Kalau tidak,
+  node itu kembali sendiri ke aturan lama. Analogi: Windows yang bertanya "Pertahankan resolusi layar ini?" dan kembali ke
+  semula kalau tidak dijawab.
+- **Satu node demi satu.** Aturan yang salah berhenti di node pertama, bukan mematikan sembilan node sekaligus. LB cadangan
+  selalu lebih dulu daripada LB yang sedang memegang VIP.
+- **Pengamannya sendiri juga harus diuji.** Aturan yang sengaja salah dipasang untuk melihat apakah ketahuan, dan satu
+  ternyata lolos: izin VRRP yang terlupa. Lb2 berhenti mendengar lb1, sempat mengambil VIP, dan mengirim satu tanda
+  sendiri. Sejak itu tanda dari lb1 dianggap "balasan" dan diizinkan masuk, jadi semuanya terlihat normal lagi dalam
+  sekejap. Sekarang "balasan" hanya berlaku untuk UDP dan ping, dan kesalahan itu ketahuan. Analogi: alarm kebakaran
+  diuji dengan asap sungguhan, bukan cukup melihat lampunya menyala.
+- **Firewall ini sengaja tidak mencatat sambungan TCP.** Firewall Linux biasanya mengingat setiap sambungan (conntrack), dan
+  daftar ingatannya terbatas. Pengirim yang membanjiri bisa memenuhi daftar itu, lalu sambungan yang sah ikut ditolak. Di
+  sini yang diperiksa hanya paket pembuka (SYN): tanpa pembuka, tidak ada percakapan yang bisa dimulai. Analogi: satpam
+  memeriksa orang di pintu masuk, tidak mencatat setiap orang yang sedang berjalan di dalam gedung.
+- **HTTPS berakhir di load balancer.** LB membuka enkripsinya lalu meneruskan ke web server lewat jaringan lab. Hanya LB
+  yang memegang kunci, sertifikatnya cukup dipasang di dua tempat, dan HAProxy bisa membaca token untuk menghitung kuota.
+  Batasnya: antara LB dan web, lalu lintasnya tidak terenkripsi. Jalur web ke database memakai TLS sejak Fase 4.
+- **CA sendiri, dan kuncinya dimusnahkan.** CA umum tidak menerbitkan sertifikat untuk alamat IP jaringan lokal, jadi lab
+  membuat CA sendiri dan laptop diberi tahu untuk mempercayainya. Itu berbahaya kalau kunci CA-nya bocor: pemegangnya bisa
+  memalsukan situs apa pun di laptop itu. Karena itu kuncinya hanya ada di memori saat sertifikat dibuat, lalu hilang, dan
+  CA itu sendiri dibatasi hanya untuk 192.168.10.0/24. Analogi: stempel resmi yang dihancurkan setelah dua surat dicap, dan
+  di stempelnya tertulis "hanya berlaku di gedung ini".
+- **Alamat http dialihkan ke https, tetapi tidak untuk laporan.** Orang yang mengetik `http://` diantar ke `https://`.
+  Laporan drone lewat http ditolak: tokennya sudah telanjur terkirim tanpa enkripsi, jadi salah pengaturan itu harus
+  langsung ketahuan, bukan dibetulkan diam-diam.
+- **Satu token per drone, tanpa daftar token di server.** Token = hasil hitung (HMAC) dari nama drone dengan kunci rahasia
+  di server. Server menghitung ulang dari nama di laporan lalu mencocokkannya, jadi tidak ada daftar yang harus disalin ke
+  semua web server, dan token satu drone tidak bisa dipakai atas nama drone lain. Token yang dicuri dimatikan dengan
+  menaikkan nomor serinya. Analogi: tanda tangan panitia di kartu peserta. Petugas cukup mengenali tanda tangannya, tidak
+  perlu membawa daftar semua peserta.
+- **401 dan 403 berbeda.** 401 = "kamu belum menunjukkan kartu". 403 = "kartumu tidak cocok". Drone menyimpan laporannya
+  di kedua kasus, karena yang salah tokennya, bukan laporannya.
+- **Kuota: yang membanjiri dibatasi, yang lain tidak ikut.** HAProxy menghitung kiriman per token, bukan hanya per alamat
+  IP, karena semua drone di belakang gateway mesh (Fase 6) terlihat sebagai satu alamat. Kiriman yang berlebihan dijawab
+  429 oleh LB dan tidak pernah sampai ke web server. Token palsu yang terus berganti dibatasi per alamat IP, tetapi token
+  yang sudah pernah diterima tetap lewat. Analogi: loket bank memberi jatah per nasabah, bukan per pintu masuk.
+- **Hitungannya disalin antar LB.** Kalau tidak, pembanjir mendapat jatah baru setiap kali VIP pindah. HAProxy punya
+  fasilitas bawaan untuk ini (*peers*).
+- **Password admin database tidak lagi sampai ke web server.** Dulu MySQL Router dipasang dengan login admin cluster, dan
+  password-nya ditulis di argumen perintah, yang bisa dilihat semua user lewat `ps`. Sekarang ada akun khusus Router yang
+  hanya bisa membaca susunan cluster, dan password-nya dikirim lewat stdin. Analogi: kurir diberi kunci kotak surat, bukan
+  kunci rumah.
+- **Router tidak perlu absen tiap 7 detik.** Setiap Router mencatat "saya masih hidup" ke database, dan tiap catatan
+  ikut menyalin seluruh pengaturannya (±16 KB). Akibatnya rekaman perubahan (binlog) membesar 32 MB per jam di tiap node
+  walau tidak ada satu pun laporan drone. Catatan itu hanya informasi untuk admin, bukan penentu failover, jadi cukup
+  tiap 5 menit: tinggal 0,5 MB per jam. Analogi: satpam menulis buku tamu lengkap tiap 7 detik hanya untuk bilang ia masih
+  berjaga.
+
 ## Ide pengembangan (kalau ada waktu)
 
-Ide yang sudah dijadwalkan ada di `docs/ROADMAP.md` (Fase 9–14). Sisanya:
+Ide yang sudah dijadwalkan ada di `docs/ROADMAP.md` (Fase 13–16). Sisanya:
 
 - Kartu jaringan virtio, bukan e1000 emulasi, supaya tidak ada lagi "Tx Unit Hang" setelah VM di-resume. Perlu
   `default_nic_type` untuk semua kartu dan uji ulang urutan nama interface (`eth0` NAT, `eth1` lab).
@@ -647,7 +711,7 @@ Ide lama (sudah masuk ROADMAP):
 
 - `consistency: BEFORE_ON_PRIMARY_FAILOVER` di InnoDB Cluster supaya primary baru tidak melayani data basi. Selesai di
   Fase 10 (ternyata sudah bawaan MySQL 8.4; sekarang dijaga oleh role).
-- Firewall (ufw) dengan aturan eksplisit: VRRP (protokol 112) antar LB, 3306/33061 antar DB, 80 dari VIP.
+- Firewall dengan aturan eksplisit: VRRP (protokol 112) antar LB, 3306 antar DB, 80 dari LB. Selesai di Fase 12.
 - Monitoring (Prometheus + Grafana) untuk grafik saat failover.
 - Mempercepat failover saat HAProxy *macet* (sekarang ±8 s, Fase 9): `interval 1` di `chk_haproxy`. HAProxy yang mati
   sudah ditangani di Fase 9.

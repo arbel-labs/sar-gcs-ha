@@ -13,7 +13,7 @@ ditambah lewat inventory + 1 perintah.
 
 ## Status kode
 
-Fase 1–11 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
+Fase 1–12 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
 dari nol dengan satu `site.yml` tanpa error (±14 menit), dan web4/db4 bisa ditambah/dikeluarkan dengan satu
 perintah. Fase 6 (edge mesh, opsional) memakai VM `edge` terpisah (`autostart: false`). Fase 7: matriks 10 skenario
 sudah diukur (`docs/hasil/fase7-matriks.md`); laporan Word dan video demo selesai (disimpan lokal, tidak di-push).
@@ -22,8 +22,10 @@ Fase 8 (fondasi): `start.sh`/`stop.sh`, jam chrony, halt tanpa paksa mati, versi
 listrik, split brain (`docs/hasil/fase9-failover-lb.md`). Fase 10 (tulis tanpa hilang): `msg_id` unik + kirim ulang,
 partisi DB, quorum hilang dipulihkan otomatis (`docs/hasil/fase10-tulis-tanpa-hilang.md`). Fase 11 (backup): backup
 terjadwal di ctrl, salah hapus dipulihkan tanpa menghentikan layanan, umur data 30 hari
-(`docs/hasil/fase11-backup-restore.md`). Fase 12–16 = pengembangan lanjutan di `docs/ROADMAP.md` (keamanan, dashboard,
-monitoring). Tiap fase yang selesai juga ditulis ke laporan pengembangan
+(`docs/hasil/fase11-backup-restore.md`). Fase 12 (keamanan): firewall per peran dengan pembatalan otomatis, token per
+drone + kuota, HTTPS dengan CA lab, akun khusus MySQL Router (`docs/hasil/fase12-keamanan.md`). Fase 13–16 =
+pengembangan lanjutan di `docs/ROADMAP.md` (dashboard, monitoring). Tiap fase yang selesai juga ditulis ke laporan
+pengembangan
 `docs/laporan/Laporan_Pengembangan_HA_GCS.docx` (lokal, tidak di-push; generator di `E:\dev-cache\laporan`).
 Tugas utama: jalankan per fase sesuai `docs/ROADMAP.md`, temukan error, perbaiki di role, verifikasi.
 
@@ -40,13 +42,15 @@ baca bagian fase yang sedang dikerjakan.
 - Ansible tidak bisa jadi control node di Windows. Semua perintah Ansible dijalankan di VM `ctrl` lewat
   `scripts/ctrl.sh` (repo ter-mount di ctrl sebagai `/vagrant`, perintah dijalankan dari `/vagrant/ansible`).
 - Jaringan lab 192.168.10.0/24 (Vagrant `private_network`). Laptop host = 192.168.10.1, jadi `curl` dan
-  `python tests/...` ke VIP bisa langsung dari Windows.
+  `python tests/...` ke VIP bisa langsung dari Windows. Alamatnya `https://192.168.10.10` dengan sertifikat CA lab. Skrip
+  di `tests/` sudah mengenalnya (`tests/klien.py`); curl Git Bash butuh `--cacert .lab/tls/ca.crt --ssl-no-revoke`.
 - Di VM (box bento): `eth0` (altname `enp0s3`) = NAT bawaan Vagrant (10.0.2.15, sama di semua VM, jangan dipakai),
   `eth1` (altname `enp0s8`) = jaringan lab.
   Role mendeteksi kartu lab otomatis lewat variabel `lab_interface`.
 - Rahasia ada di `.lab/` (tidak ikut git; Read diblokir lewat `.claude/settings.json`): `vault_pass` dan SSH key
   ctrl. Dibuat otomatis oleh `scripts/provision-ctrl.sh`, bersama `ansible/inventory/group_vars/all/vault.yml`
-  (terenkripsi, aman di-commit).
+  (terenkripsi, aman di-commit). Di folder yang sama: sertifikat HTTPS (`tls/`, dibuat role `tls`) dan token drone uji
+  (`token-drone.json`, dibuat `site.yml --tags token`). Skrip boleh memakainya, isinya jangan dibaca atau ditampilkan.
 
 ## Rencana IP
 
@@ -80,6 +84,8 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
                                        # mysql_repo, mysql_server, innodb_cluster, mysql_router,
                                        # uji_api (tombol uji failover di dashboard, jalan di ctrl),
                                        # backup (Fase 11, di ctrl: files/gcs_backup.py + systemd timer),
+                                       # firewall (Fase 12: nftables per peran; daftar port di defaults/main.yml),
+                                       # tls (Fase 12, di ctrl: CA lab + sertifikat untuk LB dan ctrl),
                                        # edge_mesh (Fase 6: skrip edge-mesh, mesh-ukur, layanan edge-mesh)
     ansible/roles/innodb_cluster/files/*.js   # skrip AdminAPI, dijalankan mysqlsh dari ctrl
     ansible/playbooks/site.yml         # bangun semuanya (pakai --tags per fase)
@@ -88,7 +94,8 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
     ansible/playbooks/backup.yml       # backup sekarang juga (di luar jadwal)
     ansible/playbooks/restore.yml      # daftar penghapusan, uji backup, pratinjau, kembalikan (-e terapkan=true)
     ansible/playbooks/services.yml     # nyalakan lagi layanan inti yang tertinggal mati (dipakai start.sh)
-    ansible/playbooks/lint-render.yml  # render template LB lalu cek haproxy -c / keepalived -t (dipakai lint.sh)
+    ansible/playbooks/lint-render.yml  # render template LB dan firewall, lalu cek haproxy -c / keepalived -t / nft -c
+    ansible/playbooks/filter_plugins/  # filter token_drone (rumus token, sama dengan drone_token() di telemetry.php)
     ansible/playbooks/scale-in.yml     # keluarkan web4/db4 lagi (-e remove_nodes=web4,db4)
     ansible/playbooks/edge-mesh.yml    # Fase 6: bangun mesh di VM edge
     ansible/playbooks/mesh-ukur.yml    # Fase 6: 5 skenario → docs/hasil/fase6-mesh-ukur.md (templates/*.j2)
@@ -96,6 +103,8 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
                                        # api/telemetry, api/status (JSON untuk dashboard), db.php
     tests/                             # lb_distribution.sh, probe.py, drone_sim.py, bench.sh,
                                        # matriks.py (semua skenario 3x, jalan di ctrl) + matriks_laporan.py (tabelnya),
+                                       # keamanan.py (Fase 12: port, token, HTTPS, banjir), klien.py (alamat VIP, CA,
+                                       # dan token untuk semua uji),
                                        # lb_mati_listrik.sh (dari laptop: VM lb1 mati mendadak, memakai matriks.py),
                                        # jam.sh (selisih jam tiap node terhadap ctrl, clockdiff)
     edge-mesh/                         # Fase 6: skrip manual untuk mesh perangkat fisik
@@ -130,6 +139,8 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   `docs/hasil/uji-matriks.md` + `docs/hasil/uji/` (tidak ikut git);
   hasil resmi satu fase pakai `--folder faseN`. Tabel ditulis ulang dari JSON dengan `--laporan --folder faseN`
 - VM lb1 mati listrik (dari Git Bash di laptop, ±4 menit): `./tests/lb_mati_listrik.sh 3 --folder uji`
+- Keamanan: `./scripts/ctrl.sh python3 /vagrant/tests/keamanan.py` (±4 menit; bagian: `port`, `token`, `banjir`, `pindah`)
+  dan `py -X utf8 tests/keamanan.py` di laptop (port yang terlihat dari laptop). Selalu jalankan setelah mengubah firewall
 - Log di VM: `vagrant ssh lb1 -c "sudo journalctl -u keepalived -n 50 --no-pager"`; backup di ctrl:
   `journalctl -u gcs-backup -u gcs-umur-data`
 - Jam: `./scripts/ctrl.sh ansible all -b -a "chronyc tracking"`, `./scripts/ctrl.sh bash /vagrant/tests/jam.sh`
@@ -216,13 +227,38 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   - `TRUNCATE` mengulang `id` dari 1, dan laporan sebelum Fase 10 tidak punya `msg_id`. Laporan yang sudah pernah
     dikembalikan dikenali dari isinya, bukan dari `id`.
   - Node yang baru diisi ulang (clone) hanya punya binlog sejak saat itu: binlog dibaca dari node yang paling lengkap.
-- Pemulihan memutar binlog satu transaksi per laporan (24–54 ms) sejak backup terakhir. Sebelum demo salah hapus jalankan
-  `backup.yml`; 6 jam laporan dari 3 drone diperkirakan butuh setengah sampai satu jam.
+- Pemulihan memutar ulang semua laporan sejak backup terakhir. Sejak Fase 12 commit-nya digabung per 1.000 transaksi
+  (`gabungkan()` di `gcs_backup.py`): ±5 ms per laporan, dulu 16–46 ms. Sebelum demo salah hapus tetap
+  jalankan `backup.yml`.
 - Setelah mengubah susunan kolom `telemetry`, jalankan `backup.yml`: pemulihan baris menolak backup dengan kolom berbeda.
 - Umur data tidak punya timer sendiri: `gcs-umur-data` dijalankan systemd hanya setelah `gcs-backup` sukses. Jangan diberi
   timer, supaya laporan lama tidak pernah dihapus sebelum tersalin.
-- Setiap Router menulis tanda hadir ke metadata cluster tiap ±7 s (±16 KB per tulisan di binlog), jadi binlog tiap node
-  DB tumbuh ±32 MB per jam walau lab diam, dan disk VM ikut membesar. Belum diubah.
+- Bawaannya setiap Router menulis tanda hadir ke metadata cluster tiap ±7 s (±16 KB per tulisan), dan binlog tiap node DB
+  tumbuh ±32 MB per jam walau lab diam. Role `innodb_cluster` (`router.js`) mengaturnya jadi 300 s lewat
+  `setRoutingOption('stats_updates_frequency')`: 0,5 MB per jam. `binlog_row_image` jangan diganti ke MINIMAL: penanda
+  `[RUTIN]` di `gcs_backup.py` membaca isi baris yang dihapus.
+- Router di semua web memakai satu akun (`gcsrouter`). Penanda bootstrap memuat nama akun (`.bootstrap-gcsrouter`), jadi
+  mengganti nama akun = bootstrap ulang. `scale-in.yml` menghapus penanda itu di web yang dikeluarkan.
+- Firewall (nftables, tabel `inet gcs_firewall`):
+  - Layanan baru yang harus bisa dihubungi node lain: tambahkan di `firewall_aturan`, lalu di `HARAPAN` di
+    `tests/keamanan.py`. Dua daftar itu sengaja terpisah supaya salah satunya memeriksa yang lain.
+  - TCP tidak dicatat conntrack (`notrack`), dan sambungan yang sudah terbuka tidak diputus. Aturan yang terlupa baru
+    terasa saat sambungannya dibuka ulang, jadi akhiri perubahan dengan `keamanan.py port`.
+  - `ct state established` sengaja hanya untuk udp dan icmp. Kalau untuk semua protokol, izin VRRP yang terlupa tidak
+    ketahuan: tanda dari lb1 dianggap balasan atas tanda yang sempat dikirim lb2.
+  - Jangan pakai `systemctl restart nftables` (mengosongkan semua tabel dulu, termasuk pemutus jaringan `matriks.py`);
+    `gcs-firewall sahkan` memakai reload.
+  - Di template jangan memakai filter `difference`/`intersect` untuk daftar yang ikut tercetak: urutannya acak tiap run,
+    jadi berkas yang isinya sama terlihat berubah. Pakai `reject('in', ...)`.
+- Token drone = HMAC dari nama drone. Rumusnya ada di dua tempat dan harus sama: `drone_token()` di
+  `app/api/telemetry.php` dan `ansible/playbooks/filter_plugins/gcs.py`. HAProxy mengenali token yang sah dari header
+  balasan `X-Token-Drone: sah`; setiap POST tanpa header itu dihitung sebagai token salah dari alamat IP tersebut (30 per
+  10 detik). Halaman baru yang menerima POST harus ikut mengirim header itu, atau dikecualikan di `haproxy.cfg.j2`.
+- CA lab: kuncinya dimusnahkan setelah sertifikat dibuat. Sertifikat baru (IP LB berubah, sisa < 30 hari) = CA baru, dan
+  harus didaftarkan lagi di Windows (README, bagian Keamanan). Windows menampilkan jendela "Security Warning" saat itu;
+  beri tahu saya dulu sebelum memunculkannya.
+- Handler `Restart mysql` (role `mysql_server`) me-restart ketiga node DB sekaligus. Jangan mengubah `zz-cluster.cnf` lewat
+  `--tags db` selagi lab dipakai; jalankan per node dengan `--limit`. Belum diperbaiki.
 - Rahasia baru: tambahkan namanya ke daftar `RAHASIA` di `provision-ctrl.sh`, lalu `vagrant provision ctrl`. Yang lama
   tidak berubah.
 - `ansible.cfg` memakai `ServerAliveInterval`: tanpa itu playbook menggantung kalau VM dijeda di tengah sambungan SSH.
@@ -259,7 +295,7 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   Elemen baru jangan sampai membuat menu jadi `is-scroll`: cek di beberapa ukuran layar (lihat
   `docs/hasil/dashboard.md`). Setelah mengubah `app/`, deploy dengan `--tags app`; URL aset diberi
   `?v=<filemtime>`, jadi reload biasa cukup.
-- Tombol "Uji failover" di dashboard: browser memanggil `uji-api` di ctrl (`192.168.10.40:8090`, role `uji_api`,
+- Tombol "Uji failover" di dashboard: browser memanggil `uji-api` di ctrl (`https://192.168.10.40:8090`, role `uji_api`,
   tag `uji`), yang menjalankan `sudo systemctl stop|start` lewat SSH dengan key Ansible. Web server sengaja tidak
   diberi hak mematikan node lain. Pengaman di `uji_api.py`: hanya IP laptop (`lab_host_ip`) + ctrl, Origin harus
   halaman dashboard, POST wajib JSON, hanya keepalived/apache2/mysql dari inventory, paling banyak 1 node mati
@@ -267,7 +303,7 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   Log aksi: `journalctl -u uji-api` di ctrl.
 - Template yang membaca `groups[...]` (haproxy.cfg, config.php, uji-api.json, config.json backup) harus mengecualikan node
   yang sedang dikeluarkan (`haproxy_exclude_backends`, `app_exclude_nodes`, `uji_api_exclude_nodes`,
-  `backup_exclude_nodes`, diisi `scale-in.yml`).
+  `backup_exclude_nodes`, `firewall_exclude_nodes`, `router_exclude_nodes`, diisi `scale-in.yml`).
   Kalau ada template baru seperti itu, tambahkan juga ke `scale-in.yml`.
 - Jangan mengubah file role saat playbook sedang berjalan: template dibaca saat task jalan, defaults saat play
   mulai, jadi run itu bisa gagal dengan variabel tidak terdefinisi.

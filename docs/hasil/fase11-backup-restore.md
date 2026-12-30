@@ -185,6 +185,9 @@ lab ini tetap menulis tiap sepuluh putaran penyegaran peta
 mengecilkan tiap tulisannya (`binlog_row_image=MINIMAL`, hanya kolom yang berubah yang dicatat). Ini diusulkan untuk
 Fase 12, dengan syarat pemulihan salah hapus diuji ulang, karena pemulihan memutar binlog yang sama.
 
+> **Koreksi dari Fase 12.** Jarak itu ternyata bisa diatur di cluster tunggal dengan Router 8.4. Sekarang 300 s, dan
+> binlog saat lab diam tinggal 0,5 MB per jam (`fase12-keamanan.md`, bagian 5). `binlog_row_image` tidak diubah.
+
 ## 7. Batasan
 
 - Backup ada di VM ctrl, artinya di disk laptop yang sama dengan database. Ia melindungi dari salah hapus dan node DB yang
@@ -193,8 +196,8 @@ Fase 12, dengan syarat pemulihan salah hapus diuji ulang, karena pemulihan memut
   tabel kosong di database tiruan, bukan dengan menghancurkan ketiga VM.
 - Pemulihan melambat kalau laporan sejak backup terakhir banyak. Tiga drone yang mengirim terus selama 6 jam menghasilkan
   64.800 laporan; dengan 24–54 ms per laporan, memutarnya ulang diperkirakan makan setengah sampai satu jam (hitungan,
-  belum diuji). Layanan tetap jalan selama itu. Perbaikan yang diusulkan untuk Fase 12: menyimpan banyak laporan
-  sekaligus per commit saat memutar ulang.
+  belum diuji). Layanan tetap jalan selama itu. Dipercepat di Fase 12 dengan menyimpan banyak laporan sekaligus per commit
+  (`fase12-keamanan.md`, bagian 6).
 - Yang dikembalikan hanya baris yang dihapus. Baris yang isinya diubah (`UPDATE`) tidak dikembalikan otomatis.
 - Pemulihan sampai sesaat sebelum satu transaksi butuh binlog sejak backup-nya. MySQL menyimpan binlog 30 hari; backup
   yang lebih tua hanya bisa dikembalikan apa adanya.

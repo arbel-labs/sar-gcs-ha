@@ -10,22 +10,24 @@ dibangun ulang dari nol dengan `vagrant up` + satu playbook Ansible. Gabungan ma
 
 | Komponen | Isi |
 |---|---|
-| Load balancer | lb1 + lb2: HAProxy (round robin + health check aktif) + Keepalived (VIP 192.168.10.10) |
+| Load balancer | lb1 + lb2: HAProxy (HTTPS, round robin, health check aktif, kuota per drone) + Keepalived (VIP 192.168.10.10) |
 | Web | web1–web3: Apache + PHP + MySQL Router lokal (web4 untuk demo scale-out) |
 | Database | db1–db3: MySQL InnoDB Cluster single-primary (db4 untuk demo scale-out) |
 | Kontrol | ctrl: Ansible + MySQL Shell (AdminAPI) + backup terjadwal |
-| Aplikasi | Dashboard GCS + API telemetry drone (`app/`) |
-| Uji | distribusi LB, probe downtime, simulator 3 drone, benchmark `ab` (`tests/`) |
+| Aplikasi | Dashboard GCS + API telemetry drone (`app/`), satu token per drone |
+| Keamanan | firewall per peran di semua node, dipasang dengan pembatalan otomatis kalau aturannya salah |
+| Uji | distribusi LB, probe downtime, simulator 3 drone, benchmark `ab`, uji keamanan (`tests/`) |
 
-**Status:** Fase 1–11 sudah dijalankan di VM dan lulus; semua bukti ada di [`docs/hasil/`](docs/hasil/). Lab bisa
+**Status:** Fase 1–12 sudah dijalankan di VM dan lulus; semua bukti ada di [`docs/hasil/`](docs/hasil/). Lab bisa
 dibangun ulang dari nol dengan satu `site.yml` (±14 menit), dan web4/db4 ditambah/dikeluarkan dengan satu perintah.
 Fase 8 menambah `start.sh`/`stop.sh` (lab menyala dari keadaan apa pun dengan satu perintah dan mati tanpa dipaksa),
 jam seragam lewat chrony (selisih ≤ 2 ms), dan pemeriksaan otomatis (`lint.sh` + CI). Fase 9 mempercepat failover
 load balancer (HAProxy mati: 5–6 s → 1 s) dan menguji kegagalan kasar: proses crash, HAProxy macet, VM mati listrik,
 split brain. Fase 10 memastikan tidak ada laporan drone yang hilang atau tercatat ganda saat primary database mati,
 terputus, atau kehilangan quorum. Fase 11 menambah backup terjadwal yang bisa dibuktikan isinya, dan pemulihan laporan
-yang terhapus tanpa menghentikan layanan. Pengembangan lanjutan (Fase 12–16: keamanan, dashboard offline, monitoring)
-dikerjakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md).
+yang terhapus tanpa menghentikan layanan. Fase 12 menambah firewall di semua node, HTTPS, token per drone, dan kuota
+kiriman, sehingga satu drone yang membanjiri server tidak mengganggu drone lain. Pengembangan lanjutan (Fase 13–16:
+dashboard offline, monitoring) dikerjakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Hasil utama
 
@@ -33,10 +35,12 @@ Setiap skenario gangguan diulang 3× (split brain 8×), sambil request baca (tia
 berjalan lewat VIP. Rincian: load balancer [`docs/hasil/fase9-failover-lb.md`](docs/hasil/fase9-failover-lb.md),
 database [`docs/hasil/fase10-tulis-tanpa-hilang.md`](docs/hasil/fase10-tulis-tanpa-hilang.md), salah hapus
 [`docs/hasil/fase11-backup-restore.md`](docs/hasil/fase11-backup-restore.md), scale-out
-[`docs/hasil/fase7-matriks.md`](docs/hasil/fase7-matriks.md).
+[`docs/hasil/fase7-matriks.md`](docs/hasil/fase7-matriks.md), keamanan
+[`docs/hasil/fase12-keamanan.md`](docs/hasil/fase12-keamanan.md).
 
 Setiap laporan drone membawa nomor unik dan dikirim ulang sampai tersimpan. Di semua percobaan database (Fase 10),
-**4.842 laporan dibuat, 0 hilang, 0 ganda**.
+**4.842 laporan dibuat, 0 hilang, 0 ganda**. Semua skenario kecuali mati listrik dan tambah node diulang di Fase 12 dengan
+firewall, token, dan HTTPS aktif: 6.336 laporan dibuat, 0 hilang, 0 ganda, dan waktu failover-nya setara dengan tabel ini.
 
 | Skenario | Waktu kejadian | Baca gagal | Percobaan tulis gagal |
 |---|---|---|---|
@@ -65,7 +69,7 @@ Setiap laporan drone membawa nomor unik dan dikirim ulang sampai tersimpan. Di s
 
 ## Versi yang teruji
 
-Kombinasi yang dipakai saat Fase 1–11 diuji (Desember 2026). Box dikunci di `Vagrantfile` (`BOX_VERSION`);
+Kombinasi yang dipakai saat Fase 1–12 diuji (Desember 2026). Box dikunci di `Vagrantfile` (`BOX_VERSION`);
 paket di VM diambil dari repo Ubuntu 24.04 dan repo resmi MySQL saat provisioning.
 
 | Komponen | Versi | Di mana |
@@ -78,7 +82,7 @@ paket di VM diambil dari repo Ubuntu 24.04 dan repo resmi MySQL saat provisionin
 | MySQL Server | 8.4.13 (repo `mysql-8.4-lts`) | db1–db4 |
 | MySQL Router / Shell | 8.4.10 (repo `mysql-tools`) | web / ctrl |
 | `mysqlbinlog` + klien `mysql` | 8.4.13 (repo `mysql-8.4-lts`) | ctrl (backup dan restore) |
-| chrony | 4.5 | semua VM |
+| chrony / nftables | 4.5 / 1.0.9 | semua VM |
 
 Router dan Shell 8.4.10 adalah versi terbaru di repo `mysql-tools` saat diuji, sedikit di bawah server
 (8.4.13, seri 8.4 LTS yang sama). Kombinasi ini lulus semua uji; kalau repo merilis Router/Shell yang lebih baru,
@@ -94,7 +98,9 @@ vagrant up               # node lain (pertama kali lama karena unduh box)
 
 ./scripts/ctrl.sh ansible all -m ping
 ./scripts/ctrl.sh ansible-playbook playbooks/site.yml          # semua fase sekaligus (±14 menit)
-./scripts/ctrl.sh ansible-playbook playbooks/status.yml        # VIP, backend HAProxy, cluster
+./scripts/ctrl.sh ansible-playbook playbooks/status.yml        # VIP, backend HAProxy, cluster, backup, firewall
+
+certutil -user -addstore Root .lab/tls/ca.crt                  # Windows mempercayai sertifikat lab: klik Yes
 ```
 
 Sehari-hari (lab sudah pernah dibangun):
@@ -106,13 +112,13 @@ Sehari-hari (lab sudah pernah dibangun):
 
 Lalu buka:
 
-- Dashboard "Pusat Kendali GCS": http://192.168.10.10 — satu halaman untuk semuanya, bisa dibuka di PC
+- Dashboard "Pusat Kendali GCS": https://192.168.10.10 — satu halaman untuk semuanya, bisa dibuka di PC
   maupun HP (tiap menu muat satu layar tanpa scroll):
   - **Ringkasan**: status dalam bahasa awam, grafik laporan drone per server aplikasi (2 menit terakhir),
     waktu respons, pembagian beban, dan daftar semua server (klik untuk penjelasan; di tablet/HP ada di
     menu **Server**)
   - **Peta**: posisi & jejak drone; tombol *Luncurkan drone simulasi* menerbangkan 3 drone dari browser
-    (tidak perlu terminal)
+    (tidak perlu terminal; hanya dari laptop ini, karena tokennya diminta ke ctrl)
   - **Kejadian**: linimasa otomatis (server mati/hidup, VIP pindah, database utama berganti) + data masuk
   - **Panduan**: alur satu laporan drone (klik kartu untuk penjelasan + analogi), ketahanan saat ini
     (berapa server lagi yang boleh mati), dan tab **Uji failover**: tombol *Matikan web2 / lb1 / database
@@ -134,6 +140,8 @@ python tests/drone_sim.py --csv docs/hasil/fase4-x.csv   # 3 drone kirim telemet
 ./scripts/ctrl.sh bash /vagrant/tests/bench.sh normal    # ApacheBench, jalan di ctrl
 ./scripts/ctrl.sh python3 /vagrant/tests/matriks.py     # semua skenario gangguan 3x (±35 menit) → docs/hasil/uji-matriks.md
 ./tests/lb_mati_listrik.sh                               # VM lb1 mati mendadak 3x (±4 menit), dari Git Bash di laptop
+./scripts/ctrl.sh python3 /vagrant/tests/keamanan.py     # port terbuka, token, HTTPS, banjir kiriman (±3 menit)
+python tests/keamanan.py                                 # port yang terlihat dari laptop (±1 menit)
 ```
 
 ## Setelah laptop dimatikan / `vagrant halt`
@@ -179,15 +187,65 @@ Layanan tetap jalan selama pemulihan, dan laporan yang masuk setelah kejadian ti
   isinya diubah (`UPDATE`) tidak dikembalikan otomatis.
 - **Kalau ketiga node DB hilang** tetapi ctrl masih ada: bangun ulang dengan `site.yml`, lalu
   `restore.yml -e backup=terakhir -e terapkan=true`. Laporan sesudah backup terakhir (paling lama 6 jam) tidak ikut.
-- **Lamanya** tergantung jumlah laporan sejak backup terakhir (24–54 ms per laporan, ditambah ±21 s). Sebelum demo salah
-  hapus, jalankan `backup.yml` dulu supaya pemulihannya di bawah satu menit.
+- **Lamanya** tergantung jumlah laporan sejak backup terakhir (±5 ms per laporan, ditambah 20–40 s).
+  Terukur: 55 s kalau 3.318 laporan harus diputar ulang, 74 s untuk 7.341. Sebelum demo salah hapus, jalankan `backup.yml`
+  dulu supaya pemulihannya di bawah satu menit.
 - **Letaknya** di ctrl, `/var/backups/gcs` (hanya terbaca root dan user backup). Itu tetap di disk laptop yang sama, jadi
   backup ini tidak melindungi dari laptop yang rusak atau hilang.
 
+## Keamanan
+
+**HTTPS.** Dashboard, API, dan tombol uji memakai HTTPS dengan sertifikat dari CA milik lab ini (`.lab/tls/`), karena CA
+umum tidak menerbitkan sertifikat untuk alamat IP jaringan lokal. Supaya browser tidak memberi peringatan, CA itu
+didaftarkan sekali di akun Windows Anda, lalu browsernya ditutup dan dibuka lagi:
+
+```bash
+certutil -user -addstore Root .lab/tls/ca.crt            # daftarkan (Windows bertanya dulu: klik Yes)
+certutil -user -delstore Root "CA Lab GCS SAR"           # hapus lagi, misalnya setelah proyek selesai
+```
+
+Kunci CA-nya sudah dimusnahkan setelah sertifikat dibuat, dan CA itu hanya berlaku untuk 192.168.10.0/24, jadi tidak bisa
+dipakai untuk memalsukan situs lain. Sertifikat berlaku 825 hari. Kalau dibuat ulang (alamat LB berubah, atau sisanya
+kurang dari 30 hari), `site.yml` memberi tahu dan CA yang baru perlu didaftarkan lagi.
+
+**Token drone.** Setiap drone punya token sendiri, dikirim di header `X-Drone-Token`. Token satu drone tidak bisa dipakai
+atas nama drone lain. Membaca data tidak butuh token.
+
+| Balasan | Arti | Yang dilakukan drone |
+|---|---|---|
+| 401 | tanpa token | simpan laporannya, betulkan pengaturannya |
+| 403 | token tidak cocok dengan `drone_id`, atau dikirim lewat http | sama |
+| 429 | lebih dari 100 laporan dalam 10 detik, atau terlalu banyak token salah dari alamat IP itu | simpan, kirim lagi nanti |
+
+Token untuk `SCOUT-1` sampai `SCOUT-20` ada di `.lab/token-drone.json` dan dibaca sendiri oleh `tests/drone_sim.py`. Drone
+baru: tambahkan namanya ke `drone_terdaftar` di `ansible/inventory/group_vars/all/main.yml`, lalu `site.yml --tags token`.
+Token yang hilang atau dicuri: naikkan nomor serinya di `drone_token_seri` (berkas yang sama), lalu
+`site.yml --tags app,uji,token`; token lamanya langsung tidak berlaku.
+
+**Firewall.** Setiap node hanya menerima yang dibutuhkan perannya; sisanya ditolak. `vagrant ssh` tetap jalan.
+
+| Node | Yang diterima |
+|---|---|
+| lb1, lb2 | 80 dan 443 dari jaringan lab; 8404 dari web, ctrl, dan laptop; antar LB: VRRP dan 10000 |
+| web | 80 dari LB dan ctrl |
+| db | 3306 dari node DB lain, web, dan ctrl |
+| ctrl | 8090 dari laptop; jam (123/udp) dari jaringan lab |
+| semua | ping; SSH hanya dari ctrl |
+
+Daftarnya ada di `ansible/roles/firewall/defaults/main.yml`. Setelah mengubahnya: `site.yml --tags firewall`. Aturan baru
+dipasang satu node demi satu dan harus dibuktikan dulu (Ansible masih bisa masuk, keadaan lab sama seperti sebelumnya).
+Kalau tidak, node itu kembali sendiri ke aturan lama dalam 60 detik. Sambungan yang sudah terbuka tidak ikut diputus, jadi
+aturan yang terlupa baru terasa saat sambungannya dibuka ulang; karena itu akhiri dengan `keamanan.py port`, yang mencoba
+sambungan baru dari setiap node ke semua node lain. Mematikan sementara untuk mencari masalah:
+`vagrant ssh <vm> -c "sudo systemctl stop nftables"`, menyalakan lagi dengan `start`.
+
+**Lab dari sebelum Fase 12:** jalankan `vagrant provision ctrl` (menambah dua rahasia baru ke vault), `site.yml`, lalu
+daftarkan CA seperti di atas.
+
 ## Pemeriksaan otomatis (CI)
 
-`scripts/lint.sh` memeriksa YAML, Ansible (syntax-check + ansible-lint), PHP, shell, Python, JavaScript, dan
-config HAProxy/Keepalived hasil template. Skrip yang sama dijalankan GitHub Actions di setiap push
+`scripts/lint.sh` memeriksa YAML, Ansible (syntax-check + ansible-lint), PHP, shell, Python, JavaScript, serta
+config HAProxy/Keepalived dan aturan firewall hasil template. Skrip yang sama dijalankan GitHub Actions di setiap push
 (`.github/workflows/ci.yml`).
 
 ```bash
@@ -254,7 +312,11 @@ SSH key ctrl ada di `.lab/` yang **tidak ikut git**. Melihat isi vault:
 | `status.yml`: `PERINGATAN: binlog dbX rusak` | rekaman perubahan di node itu tidak utuh lagi, biasanya setelah disk laptop penuh. Datanya sendiri masih benar, dan backup diambil dari node lain. Isi ulang node itu: `db-recover.yml -e db_recover_reclone=dbX -e db_recover_reclone_online=true` (±1 menit, layanan tetap jalan), lalu `backup.yml` supaya peringatannya diperbarui. Kalau node itu sedang PRIMARY, playbook menolak; pindahkan dulu primary-nya |
 | `status.yml`: `PERINGATAN: gcs-backup terakhir kali gagal` | `vagrant ssh ctrl -c "sudo journalctl -u gcs-backup -n 30 --no-pager"`. Biasanya cluster DB belum pulih; setelah `db-recover.yml`, jalankan `backup.yml` |
 | `restore.yml` berhenti dengan `[FATAL] pemutaran binlog dihentikan MySQL` | tabel asli tidak tersentuh. Di antara backup dan kejadian itu ada perintah yang tidak bisa diputar ulang (mis. `ALTER TABLE` yang menyebut `gcs.telemetry`). Pilih GTID yang lebih awal, atau pakai isi backup saja: `-e backup=<nama>` (daftar nama: `./scripts/ctrl.sh sudo ls /var/backups/gcs`) |
-| `site.yml` gagal: `vault_backup_db_password is undefined` | lab dibuat sebelum Fase 11: `vagrant provision ctrl` menambah rahasia yang belum ada ke vault |
+| `site.yml` gagal: `vault_... is undefined` | lab dibuat sebelum rahasia itu ada (Fase 11 atau 12): `vagrant provision ctrl` menambah yang belum ada ke vault |
+| Browser: "Koneksi Anda tidak bersifat pribadi" (`ERR_CERT_AUTHORITY_INVALID`) | CA lab belum didaftarkan di Windows, atau sertifikatnya dibuat ulang: lihat bagian Keamanan, lalu tutup semua jendela browser dan buka lagi |
+| API telemetry menjawab 401, 403, atau 429 | token tidak ada, salah, atau kirimannya terlalu banyak: lihat bagian Keamanan |
+| `site.yml` berhenti di "Firewall di ... dibatalkan" | node itu sudah kembali ke aturan lama. Pesannya memuat keadaan lab sebelum dan sesudahnya: bandingkan mana yang berubah, betulkan `roles/firewall/defaults/main.yml`, lalu `site.yml --tags firewall` |
+| `start.sh`: "ada node tanpa firewall" | `site.yml --tags firewall` |
 | Task AdminAPI gagal `rc=124` | skrip mysqlsh melewati batas waktu (`innodb_cluster_timeout`), biasanya karena satu server DB macet padahal dua lainnya sehat: `vagrant ssh <db> -c "sudo systemctl restart mysql"` (dimatikan paksa setelah 90 s), lalu `db-recover.yml` |
 | API telemetry menjawab 422 | isi laporan salah (koordinat, baterai, `msg_id`, dll.); pesannya menyebut kolomnya. Mengirim ulang tidak akan membantu |
 | API telemetry menjawab 503 `database sedang tidak bisa dipakai` | pesan asli MySQL sengaja hanya ada di log web server: `./scripts/ctrl.sh ansible webservers -b -a "grep -a 'gcs ' /var/log/apache2/error.log"` |
