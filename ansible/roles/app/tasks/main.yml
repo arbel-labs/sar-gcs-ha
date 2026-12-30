@@ -8,6 +8,15 @@
     group: www-data
     mode: u=rwX,g=rX,o=rX
 
+# Browser mengambil peta sepotong-sepotong, dan tiap potongan bisa dilayani web yang berbeda. Apache membuat tanda versi
+# berkas (ETag) dari ukuran dan waktu berkas; kalau waktunya beda antar web, browser mengira petanya baru saja diganti.
+- name: Waktu berkas peta sama di semua web server
+  ansible.builtin.file:
+    path: /var/www/html/assets/peta/area.pmtiles
+    state: file
+    access_time: preserve
+    modification_time: "{{ (lookup('file', app_src_dir ~ '/assets/peta/area.json') | from_json).data }}0000.00"
+
 - name: Konfigurasi koneksi database (config.php, berisi password dari vault)
   ansible.builtin.template:
     src: config.php.j2
