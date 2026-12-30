@@ -12,6 +12,14 @@
     update_cache: true
     cache_valid_time: 3600
 
+# Memori bersama di tiap web server untuk jawaban dashboard (app/cache.php). Dipisah dari daftar di atas karena paket ini
+# menyalakan ulang Apache; throttle membuatnya bergantian, jadi selalu ada web lain yang melayani.
+- name: Install APCu (satu web server per satu)
+  ansible.builtin.apt:
+    name: php-apcu
+    state: present
+  throttle: 1
+
 - name: Hapus halaman default Apache
   ansible.builtin.file:
     path: /var/www/html/index.html

@@ -89,7 +89,7 @@ def read_inventory():
     umum = yaml.safe_load(GROUP_VARS.read_text(encoding='utf-8'))
     lbs = sorted(groups['loadbalancers'], key=lambda h: -int(hosts[h].get('keepalived_priority', 0)))
     ip = {h: hosts[h]['ansible_host'] for h in hosts}
-    return {'vip': umum['vip_address'], 'app_db': umum['app_db_name'], 'ip': ip, 'lbs': lbs,
+    return {'vip': umum['vip_address'], 'app_db': umum['app_db_name'], 'app_user': umum['app_db_user'], 'ip': ip, 'lbs': lbs,
             'webs': groups['webservers'], 'dbs': groups['dbservers']}
 
 
