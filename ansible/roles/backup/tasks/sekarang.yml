@@ -1,0 +1,26 @@
+---
+# Dipanggil playbooks/backup.yml. Lewat systemd (bukan memanggil programnya langsung), supaya jalannya sama persis dengan
+# yang terjadwal: user, pembatasan, journal, dan pembersihan data lama sesudahnya.
+- name: Waktu mulai
+  ansible.builtin.command:
+    argv: [date, "+%Y-%m-%d %H:%M:%S"]
+  register: backup_mulai
+  changed_when: false
+
+- name: Jalankan backup
+  ansible.builtin.command:
+    argv: [systemctl, start, --wait, gcs-backup.service]
+  register: backup_jalan
+  changed_when: true
+  failed_when: false
+
+- name: Catatan backup dari journal
+  ansible.builtin.command:
+    argv: [journalctl, -u, gcs-backup.service, --since, "{{ backup_mulai.stdout }}", -o, cat, --no-pager]
+  register: backup_journal
+  changed_when: false
+  failed_when: backup_jalan.rc != 0
+
+- name: Hasil backup
+  ansible.builtin.debug:
+    msg: "{{ backup_journal.stdout_lines | select('match', '^\\[') | list }}"

@@ -1,0 +1,15 @@
+{#- Dikelola Ansible (role backup). Daftar node diambil dari inventory/hosts.ini. -#}
+{
+  "nodes": [{% for h in groups['dbservers'] if h not in backup_exclude_nodes %}{"name": {{ h | to_json }}, "ip": {{ hostvars[h]['ansible_host'] | to_json }}}{{ ", " if not loop.last }}{% endfor %}],
+  "db": {{ app_db_name | to_json }},
+  "schema_pulih": {{ backup_schema_pulih | to_json }},
+  "dir": {{ backup_dir | to_json }},
+  "simpan_terbaru": {{ backup_simpan_terbaru | int }},
+  "simpan_harian": {{ backup_simpan_harian | int }},
+  "umur_hari": {{ backup_umur_data_hari | int }},
+  "umur_per_langkah": {{ backup_umur_data_per_langkah | int }},
+  "laju_maks": {{ backup_laju_maks | string | to_json }},
+  "login_backup": {{ (backup_conf_dir ~ '/backup.cnf') | to_json }},
+  "login_umur_data": {{ (backup_conf_dir ~ '/umur-data.cnf') | to_json }},
+  "db_host": {{ backup_db_host | to_json }}
+}

@@ -1,0 +1,17 @@
+# Dikelola Ansible (role backup). Tidak punya timer sendiri: dijalankan gcs-backup.service setelah backup sukses.
+[Unit]
+Description=Batas umur data telemetry ({{ backup_umur_data_hari }} hari)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User={{ backup_os_user }}
+ExecStart=/usr/local/sbin/gcs-backup umur-data
+TimeoutStartSec=15min
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths={{ backup_dir }}
+ProtectHome=yes
+PrivateTmp=yes

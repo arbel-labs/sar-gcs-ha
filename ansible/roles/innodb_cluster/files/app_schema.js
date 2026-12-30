@@ -145,7 +145,9 @@ var ADDITIONS = [
   ['statistics', 'index_name', 'uq_msg_id', 'ADD UNIQUE KEY uq_msg_id (msg_id)'],
   // created_at = saat tersimpan di DB, reported_at = saat laporan dibuat di drone. Bedanya = lama laporan mengantre.
   ['columns', 'column_name', 'reported_at',
-    "ADD COLUMN reported_at TIMESTAMP(3) NULL COMMENT 'saat laporan dibuat di drone (jam DB dikurangi umur laporan)'"]
+    "ADD COLUMN reported_at TIMESTAMP(3) NULL COMMENT 'saat laporan dibuat di drone (jam DB dikurangi umur laporan)'"],
+  // Batas umur data (role backup) mencari laporan paling tua; tanpa indeks ini seluruh tabel dibaca setiap kali.
+  ['statistics', 'index_name', 'idx_created_at', 'ADD KEY idx_created_at (created_at)']
 ];
 var missing = ADDITIONS.filter(function (a) {
   return count(s, 'SELECT COUNT(*) FROM information_schema.' + a[0] + ' WHERE table_schema = ' + sqlStr(APP_DB) +

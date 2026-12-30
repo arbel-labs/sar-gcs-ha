@@ -1,0 +1,99 @@
+---
+# Backup terjadwal, restore, dan umur data. Jalan di ctrl: VM yang tidak menyimpan database, jadi tidak ikut hilang
+# kalau node DB rusak. Alurnya: gcs-backup.timer → gcs-backup.service → (kalau sukses) gcs-umur-data.service.
+# mysqlbinlog hanya ada di paket server-core. Paket itu berisi programnya saja, tanpa layanan (layanannya di paket
+# mysql-community-server), jadi tidak ada server MySQL yang jalan di ctrl.
+- name: Install alat MySQL (mysql, mysqlbinlog, mysqlsh)
+  ansible.builtin.apt:
+    name: [mysql-community-client, mysql-community-server-core, mysql-shell]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: User sistem khusus backup, tanpa login
+  ansible.builtin.user:
+    name: "{{ backup_os_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    home: "{{ backup_dir }}"
+    create_home: false
+
+# Isi backup = seluruh data, jadi foldernya hanya bisa dibuka user backup (dan root).
+- name: Folder backup
+  ansible.builtin.file:
+    path: "{{ backup_dir }}"
+    state: directory
+    owner: "{{ backup_os_user }}"
+    group: "{{ backup_os_user }}"
+    mode: "0700"
+
+- name: Folder konfigurasi
+  ansible.builtin.file:
+    path: "{{ backup_conf_dir }}"
+    state: directory
+    owner: root
+    group: "{{ backup_os_user }}"
+    mode: "0750"
+
+- name: Program gcs-backup
+  ansible.builtin.copy:
+    src: gcs_backup.py
+    dest: /usr/local/sbin/gcs-backup
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Konfigurasi gcs-backup (daftar node dari inventory)
+  ansible.builtin.template:
+    src: config.json.j2
+    dest: "{{ backup_conf_dir }}/config.json"
+    owner: root
+    group: "{{ backup_os_user }}"
+    mode: "0640"
+    validate: python3 -m json.tool %s
+
+- name: Login akun DB untuk backup dan umur data
+  ansible.builtin.template:
+    src: login.cnf.j2
+    dest: "{{ backup_conf_dir }}/{{ item.berkas }}"
+    owner: root
+    group: "{{ backup_os_user }}"
+    mode: "0640"
+  loop:
+    - {berkas: backup.cnf, user: "{{ backup_db_user }}", password: "{{ backup_db_password }}"}
+    - {berkas: umur-data.cnf, user: "{{ backup_umur_data_db_user }}", password: "{{ backup_umur_data_db_password }}"}
+  loop_control:
+    label: "{{ item.berkas }}"
+  no_log: "{{ not (debug_secrets | default(false) | bool) }}"
+
+- name: Akun DB dengan hak terbatas
+  ansible.builtin.command:
+    argv: [/usr/local/sbin/gcs-backup, akun]
+  environment: "{{ backup_env_admin }}"
+  register: backup_akun
+  changed_when: "'[CHANGED]' in backup_akun.stdout"
+
+- name: Hasil akun DB
+  ansible.builtin.debug:
+    msg: "{{ backup_akun.stdout_lines }}"
+
+- name: Layanan dan jadwal systemd
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [gcs-backup.service, gcs-backup.timer, gcs-umur-data.service]
+  notify:
+    - Reload systemd untuk backup
+    - Restart timer backup
+
+- name: Terapkan perubahan layanan sekarang
+  ansible.builtin.meta: flush_handlers
+
+- name: Jadwal backup menyala sekarang dan saat boot
+  ansible.builtin.systemd:
+    name: gcs-backup.timer
+    enabled: true
+    state: started

@@ -1,0 +1,14 @@
+---
+# Dipanggil playbooks/restore.yml. Login admin DB hanya lewat environment, tidak disimpan di ctrl.
+- name: "Jalankan gcs-backup {{ backup_restore_perintah | first }}"
+  ansible.builtin.command:
+    argv: "{{ ['/usr/local/sbin/gcs-backup'] + backup_restore_perintah }}"
+  environment: "{{ backup_env_admin }}"
+  register: backup_restore
+  changed_when: "'[CHANGED]' in backup_restore.stdout"
+  failed_when: false
+
+- name: Hasil
+  ansible.builtin.debug:
+    msg: "{{ backup_restore.stdout_lines + backup_restore.stderr_lines }}"
+  failed_when: backup_restore.rc != 0

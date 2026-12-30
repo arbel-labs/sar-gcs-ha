@@ -1,0 +1,10 @@
+# Dikelola Ansible (role backup).
+[Unit]
+Description=Jadwal backup database GCS
+
+[Timer]
+OnBootSec={{ backup_setelah_menyala }}
+OnUnitActiveSec={{ backup_setiap }}
+
+[Install]
+WantedBy=timers.target

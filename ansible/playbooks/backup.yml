@@ -1,0 +1,16 @@
+---
+# Buat backup sekarang juga, di luar jadwal (mis. sebelum perubahan besar atau sebelum demo salah hapus).
+#
+#   ./scripts/ctrl.sh ansible-playbook playbooks/backup.yml
+#
+# Yang terjadwal: 10 menit setelah ctrl menyala, lalu tiap 6 jam (role backup, gcs-backup.timer). Hasilnya terlihat di
+# playbooks/status.yml; catatan lengkap di ctrl: journalctl -u gcs-backup -u gcs-umur-data
+- name: Backup database GCS
+  hosts: controller
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Jalankan backup lalu tampilkan catatannya
+      ansible.builtin.include_role:
+        name: backup
+        tasks_from: sekarang

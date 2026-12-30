@@ -1,0 +1,12 @@
+---
+# Dipanggil playbooks/status.yml.
+- name: Ambil status backup
+  ansible.builtin.command:
+    argv: [/usr/local/sbin/gcs-backup, status]
+  register: backup_status
+  changed_when: false
+  failed_when: false
+
+- name: Status backup
+  ansible.builtin.debug:
+    msg: "{{ backup_status.stdout_lines | default([], true) or ['[STATUS] backup belum terpasang (site.yml --tags backup)'] }}"

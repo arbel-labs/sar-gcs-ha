@@ -1,0 +1,44 @@
+---
+# Backup database, restore, dan umur data telemetry. Semuanya jalan di ctrl, dengan program files/gcs_backup.py.
+backup_dir: /var/backups/gcs
+backup_conf_dir: /etc/gcs-backup
+backup_os_user: gcsbackup
+
+# Jadwal: sekali setelah ctrl menyala (cluster DB sudah dipulihkan start.sh saat itu), lalu berkala selama menyala.
+# Dihitung sejak menyala, bukan jam dinding, karena lab tidak menyala terus.
+backup_setelah_menyala: 10min
+backup_setiap: 6h
+
+# Yang disimpan: salinan terbaru, ditambah salinan terakhir dari tiap hari. Yang dihitung adalah hari yang punya backup,
+# bukan tanggal kalender, jadi lab yang lama dimatikan tidak kehilangan salinan lamanya.
+# Salinan harian perlu karena salah hapus bisa baru ketahuan berhari-hari kemudian, dan yang dibutuhkan saat itu adalah
+# backup dari SEBELUM kejadian. Jangan melebihi umur binlog MySQL (bawaan 30 hari): tanpa binlog, backup lama hanya bisa
+# dikembalikan apa adanya, tidak bisa diputar maju sampai sesaat sebelum kejadian.
+backup_simpan_terbaru: 8
+backup_simpan_harian: 14
+
+# Laporan telemetry yang lebih tua dari ini dihapus, sedikit demi sedikit, dan hanya setelah backup sukses.
+backup_umur_data_hari: 30
+backup_umur_data_per_langkah: 1000
+
+# Schema sementara tempat backup dibuka (uji restore dan pemulihan). Jangan disamakan dengan database aplikasi.
+backup_schema_pulih: gcs_pulih
+
+# Dua akun DB dengan hak sekecil mungkin, hanya bisa dipakai dari ctrl: yang satu hanya membaca, yang lain hanya
+# menghapus baris telemetry. Password ada di vault.
+backup_db_host: "{{ ansible_host }}"
+backup_db_user: gcsbackup
+backup_db_password: "{{ vault_backup_db_password }}"
+backup_umur_data_db_user: gcsumur
+backup_umur_data_db_password: "{{ vault_umur_data_db_password }}"
+
+# Laju baca dump per thread, mis. "2M" per detik. "0" = secepatnya; di lab ini dump selesai dalam hitungan detik.
+backup_laju_maks: "0"
+
+# Login admin untuk membuat akun dan untuk restore. Hanya lewat environment saat playbook jalan, tidak disimpan di ctrl.
+backup_env_admin:
+  JL_ADMIN_USER: "{{ mysql_cluster_admin }}"
+  JL_ADMIN_PASSWORD: "{{ mysql_cluster_admin_password }}"
+
+# Node DB yang sedang dikeluarkan (diisi scale-in.yml), supaya tidak dianggap "tidak terjangkau".
+backup_exclude_nodes: []

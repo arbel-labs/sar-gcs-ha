@@ -1,0 +1,35 @@
+---
+# Mengembalikan data yang terhapus, dan menguji bahwa backup memang bisa dipakai.
+#
+#   restore.yml                                       daftar penghapusan 24 jam terakhir (tidak mengubah apa pun)
+#   restore.yml -e jam=72                             sama, 72 jam terakhir
+#   restore.yml -e uji=true                           buka backup terakhir di schema terpisah, bandingkan dengan aslinya
+#   restore.yml -e sebelum=<GTID>                     hitung baris yang bisa dikembalikan; tabel asli belum diubah
+#   restore.yml -e sebelum=<GTID> -e terapkan=true    kembalikan baris itu ke tabel asli
+#
+# <GTID> = nomor transaksi dari daftar penghapusan, atau "terakhir" untuk penghapusan yang paling baru.
+#
+# Kalau binlog-nya ikut hilang (ketiga node DB rusak lalu dibangun ulang dengan site.yml), yang tersisa hanya berkas
+# backup di ctrl. Isinya dikembalikan apa adanya; laporan sesudah backup itu tidak ikut:
+#   restore.yml -e backup=terakhir                    pratinjau; <nama> juga bisa, mis. backup=20261230-170032
+#   restore.yml -e backup=terakhir -e terapkan=true   kembalikan
+#
+# Cara kerjanya seperti memutar ulang rekaman: backup dari sebelum kejadian dibuka di schema terpisah, semua perubahan
+# sesudahnya diputar dari binlog sampai TEPAT SEBELUM transaksi yang salah, lalu hanya baris yang hilang yang disalin
+# kembali. Laporan yang masuk setelah kejadian tidak tersentuh, dan layanan tetap jalan selama pemulihan.
+- name: Restore database GCS
+  hosts: controller
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Jalankan perintah restore yang diminta
+      ansible.builtin.include_role:
+        name: backup
+        tasks_from: restore
+      vars:
+        backup_restore_terapkan: "{{ ['--terapkan'] if terapkan | default(false) | bool else [] }}"
+        backup_restore_perintah: >-
+          {{ ['uji'] if uji | default(false) | bool
+             else ['pulihkan', '--sebelum', sebelum] + backup_restore_terapkan if sebelum | default('')
+             else ['pulihkan', '--backup', backup] + backup_restore_terapkan if backup | default('')
+             else ['cari', '--jam', jam | default(24) | string] }}

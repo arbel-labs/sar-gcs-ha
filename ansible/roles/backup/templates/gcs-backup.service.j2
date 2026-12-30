@@ -1,0 +1,28 @@
+# Dikelola Ansible (role backup).
+[Unit]
+Description=Backup database GCS (periksa binlog, dump dari SECONDARY)
+After=network-online.target
+Wants=network-online.target
+# Data lama hanya dibersihkan setelah backup sukses: salin dulu, baru buang.
+OnSuccess=gcs-umur-data.service
+# Kalau gagal (mis. cluster sedang dipulihkan), diulang tiap 2 menit. Batasnya 20 kali per jam, dan backup yang
+# dijalankan manual ikut dihitung.
+StartLimitIntervalSec=1h
+StartLimitBurst=20
+
+[Service]
+Type=oneshot
+User={{ backup_os_user }}
+ExecStart=/usr/local/sbin/gcs-backup backup
+Restart=on-failure
+RestartSec=2min
+TimeoutStartSec=15min
+# Mengalah kepada pekerjaan lain di ctrl (Ansible, pengukuran).
+Nice=10
+IOSchedulingClass=idle
+# Pembatasan: sistem file hanya-baca kecuali folder backup, tidak bisa menaikkan hak akses.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths={{ backup_dir }}
+ProtectHome=yes
+PrivateTmp=yes

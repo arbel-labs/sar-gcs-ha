@@ -14,7 +14,7 @@
 # Pengaman: node seed (grup db_bootstrap) tidak boleh dikeluarkan, minimal tersisa 2 web dan 3 DB.
 #
 # Yang dibersihkan: anggota cluster (removeInstance), backend HAProxy, daftar node dashboard (config.php di web
-# yang tersisa), dan daftar node tombol Uji failover (/etc/uji-api.json di ctrl).
+# yang tersisa), daftar node tombol Uji failover (/etc/uji-api.json di ctrl), dan daftar node DB untuk backup.
 
 - name: Periksa daftar node yang dikeluarkan
   hosts: controller
@@ -74,11 +74,13 @@
         name: app
       when: inventory_hostname not in scale_in_list
 
-- name: Perbarui daftar node tombol Uji failover
+- name: Perbarui daftar node tombol Uji failover dan backup
   hosts: controller
   become: true
   vars:
     scale_in_list: "{{ (remove_nodes | default('')).split(',') | map('trim') | select | list }}"
     uji_api_exclude_nodes: "{{ scale_in_list }}"
+    backup_exclude_nodes: "{{ scale_in_list }}"
   roles:
     - role: uji_api
+    - role: backup

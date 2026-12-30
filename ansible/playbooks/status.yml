@@ -3,6 +3,7 @@
 #   - LB mana yang memegang VIP
 #   - status tiap server backend di HAProxy (UP/DOWN)
 #   - status InnoDB Cluster + hitungan quorum
+#   - backup terakhir
 #
 #   ./scripts/ctrl.sh ansible-playbook playbooks/status.yml
 - name: Status load balancer
@@ -41,4 +42,14 @@
     - name: Ambil status cluster
       ansible.builtin.include_role:
         name: innodb_cluster
+        tasks_from: status
+
+- name: Status backup
+  hosts: controller
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Ambil status backup
+      ansible.builtin.include_role:
+        name: backup
         tasks_from: status

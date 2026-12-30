@@ -1,0 +1,6 @@
+# Dikelola Ansible (role backup). Dibaca mysql, mysqlbinlog, dan mysqlsh lewat --defaults-extra-file, supaya password
+# tidak pernah muncul sebagai argumen perintah (argumen terlihat semua user lewat `ps`).
+[client]
+user={{ item.user }}
+password={{ item.password }}
+ssl-mode=REQUIRED

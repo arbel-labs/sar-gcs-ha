@@ -8,6 +8,7 @@
 #   router      → MySQL Router di web server (Fase 4)
 #   app         → hanya deploy ulang kode aplikasi
 #   uji         → layanan tombol "Uji failover" di dashboard (di ctrl)
+#   backup      → backup terjadwal, restore, dan umur data (di ctrl, Fase 11)
 #
 # Contoh dari Windows:  ./scripts/ctrl.sh ansible-playbook playbooks/site.yml --tags common,web,haproxy
 
@@ -65,3 +66,10 @@
   roles:
     - role: uji_api
       tags: [uji]
+
+- name: Backup terjadwal, restore, dan umur data (di ctrl)
+  hosts: controller
+  become: true
+  roles:
+    - role: backup
+      tags: [backup]

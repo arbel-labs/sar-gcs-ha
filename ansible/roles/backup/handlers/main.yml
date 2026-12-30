@@ -1,0 +1,10 @@
+---
+- name: Reload systemd untuk backup
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+# Timer yang dinyalakan ulang langsung menjalankan backup kalau ctrl sudah menyala lebih lama dari jadwal pertamanya.
+- name: Restart timer backup
+  ansible.builtin.systemd:
+    name: gcs-backup.timer
+    state: restarted
