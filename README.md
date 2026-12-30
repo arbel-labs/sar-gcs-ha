@@ -14,11 +14,11 @@ dibangun ulang dari nol dengan `vagrant up` + satu playbook Ansible. Gabungan ma
 | Web | web1–web3: Apache + PHP + MySQL Router lokal (web4 untuk demo scale-out) |
 | Database | db1–db3: MySQL InnoDB Cluster single-primary (db4 untuk demo scale-out) |
 | Kontrol | ctrl: Ansible + MySQL Shell (AdminAPI) + backup terjadwal |
-| Aplikasi | Dashboard GCS + API telemetry drone (`app/`), satu token per drone |
+| Aplikasi | Dashboard GCS (peta tanpa internet, peringatan drone) + API telemetry drone (`app/`), satu token per drone |
 | Keamanan | firewall per peran di semua node, dipasang dengan pembatalan otomatis kalau aturannya salah |
 | Uji | distribusi LB, probe downtime, simulator 3 drone, benchmark `ab`, uji keamanan (`tests/`) |
 
-**Status:** Fase 1–12 sudah dijalankan di VM dan lulus; semua bukti ada di [`docs/hasil/`](docs/hasil/). Lab bisa
+**Status:** Fase 1–13 sudah dijalankan di VM dan lulus; semua bukti ada di [`docs/hasil/`](docs/hasil/). Lab bisa
 dibangun ulang dari nol dengan satu `site.yml` (±14 menit), dan web4/db4 ditambah/dikeluarkan dengan satu perintah.
 Fase 8 menambah `start.sh`/`stop.sh` (lab menyala dari keadaan apa pun dengan satu perintah dan mati tanpa dipaksa),
 jam seragam lewat chrony (selisih ≤ 2 ms), dan pemeriksaan otomatis (`lint.sh` + CI). Fase 9 mempercepat failover
@@ -26,8 +26,10 @@ load balancer (HAProxy mati: 5–6 s → 1 s) dan menguji kegagalan kasar: prose
 split brain. Fase 10 memastikan tidak ada laporan drone yang hilang atau tercatat ganda saat primary database mati,
 terputus, atau kehilangan quorum. Fase 11 menambah backup terjadwal yang bisa dibuktikan isinya, dan pemulihan laporan
 yang terhapus tanpa menghentikan layanan. Fase 12 menambah firewall di semua node, HTTPS, token per drone, dan kuota
-kiriman, sehingga satu drone yang membanjiri server tidak mengganggu drone lain. Pengembangan lanjutan (Fase 13–16:
-dashboard offline, monitoring) dikerjakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md).
+kiriman, sehingga satu drone yang membanjiri server tidak mengganggu drone lain. Fase 13 membuat dashboard berguna di
+lapangan: peta tersimpan di server sendiri, ada peringatan kalau drone bermasalah, dan sepuluh dashboard yang terbuka
+membebani database 2,6 kali satu dashboard (sebelumnya 9,4 kali). Pengembangan lanjutan (Fase 14–16: monitoring, demo)
+dikerjakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Hasil utama
 
@@ -117,19 +119,37 @@ Lalu buka:
   - **Ringkasan**: status dalam bahasa awam, grafik laporan drone per server aplikasi (2 menit terakhir),
     waktu respons, pembagian beban, dan daftar semua server (klik untuk penjelasan; di tablet/HP ada di
     menu **Server**)
-  - **Peta**: posisi & jejak drone; tombol *Luncurkan drone simulasi* menerbangkan 3 drone dari browser
-    (tidak perlu terminal; hanya dari laptop ini, karena tokennya diminta ke ctrl)
+  - **Peta**: posisi & jejak drone, tanpa internet; tombol *Luncurkan drone simulasi* menerbangkan 3 drone dari
+    browser (tidak perlu terminal; hanya dari laptop ini, karena tokennya diminta ke ctrl). Klik satu drone untuk
+    rinciannya dan mengunduh jejak terbangnya (GPX atau CSV)
   - **Kejadian**: linimasa otomatis (server mati/hidup, VIP pindah, database utama berganti) + data masuk
   - **Panduan**: alur satu laporan drone (klik kartu untuk penjelasan + analogi), ketahanan saat ini
     (berapa server lagi yang boleh mati), dan tab **Uji failover**: tombol *Matikan web2 / lb1 / database
     utama* dan *Pulihkan semua*. Tombol meminta ctrl menjalankan `sudo systemctl stop|start` lewat SSH
     (layanan `uji-api`, role `uji_api`); hanya bisa dipakai dari laptop ini, dan paling banyak satu server
     mati per lapisan. Kalau `uji-api` tidak jalan, tab ini menampilkan perintah terminalnya
-  - Tombol **Sederhana / Detail** di kanan atas: Sederhana = teks singkat (bawaan), Detail = ditambah
-    penjelasan untuk presentasi
+  - Tombol di kanan atas: **Sederhana / Detail** (teks singkat, atau ditambah penjelasan untuk presentasi), matahari /
+    bulan (mode terang berkontras tinggi untuk di luar ruangan), dan tanda peringatan
+  - **Peringatan** menyala kalau baterai drone di bawah 20 %, sinyalnya di bawah -85 dBm, atau 10 detik tidak ada kabar.
+    Suaranya bisa dinyalakan dari daftar peringatan. Batasnya diatur di `ansible/roles/app/defaults/main.yml`. Drone yang
+    selesai terbang juga tampak hilang, karena drone tidak mengirim tanda mendarat: tekan *Mengerti*
 - Stats HAProxy: http://192.168.10.11:8404/stats dan http://192.168.10.12:8404/stats
 
 Menjalankan per fase (disarankan supaya tiap bagian dipahami): lihat perintah `--tags` di ROADMAP.
+
+### Peta untuk lokasi lain
+
+Peta bawaannya 10 × 10 km di sekitar Jakarta dan sudah ada di repo. Sebelum berangkat ke lokasi lain, selagi masih ada
+internet:
+
+```bash
+./scripts/peta.sh -6.9147 107.6098        # lintang dan bujur posko; tambah angka ketiga untuk sisi dalam km (bawaan 10)
+./scripts/ctrl.sh ansible-playbook playbooks/site.yml --tags app
+```
+
+Datanya dari OpenStreetMap (lisensi ODbL), dalam bentuk siap pakai buatan [Protomaps](https://protomaps.com). Ukurannya
+±11 MB untuk 10 km dan ±30 MB untuk 20 km. Simulasi di dashboard ikut pindah ke posko yang baru; `tests/drone_sim.py`
+tetap di Jakarta.
 
 ## Uji
 
@@ -142,6 +162,8 @@ python tests/drone_sim.py --csv docs/hasil/fase4-x.csv   # 3 drone kirim telemet
 ./tests/lb_mati_listrik.sh                               # VM lb1 mati mendadak 3x (±4 menit), dari Git Bash di laptop
 ./scripts/ctrl.sh python3 /vagrant/tests/keamanan.py     # port terbuka, token, HTTPS, banjir kiriman (±3 menit)
 python tests/keamanan.py                                 # port yang terlihat dari laptop (±1 menit)
+./scripts/ctrl.sh python3 /vagrant/tests/beban_dashboard.py   # beban database untuk 1 dan 10 tab dashboard (±2 menit)
+node tests/layar.mjs                                     # dashboard di Edge/Chrome: tanpa internet, satu layar, peringatan (±1,5 menit)
 ```
 
 ## Setelah laptop dimatikan / `vagrant halt`
@@ -300,7 +322,9 @@ SSH key ctrl ada di `.lab/` yang **tidak ikut git**. Melihat isi vault:
 | `apt update` error EXPKEYSIG / NO_PUBKEY repo.mysql.com | hapus `/etc/apt/keyrings/mysql.asc` di node itu, jalankan ulang `--tags db` |
 | Dashboard: "Status database tidak bisa dibaca" | normal sebelum Fase 4; setelahnya cek `status.yml`, lalu `db-recover.yml` |
 | Dashboard: daftar database kosong / error izin `replication_group_members` | `site.yml --tags cluster` (memberi user aplikasi izin baca status cluster) |
-| Peta dashboard kosong (hanya titik drone) | ubin peta diambil dari OpenStreetMap, butuh internet di laptop |
+| Peta dashboard kosong (hanya titik drone) | peta hanya mencakup kotak di dalam garis putus-putus; lokasi lain: bagian "Peta untuk lokasi lain". Kalau di dalam kotak pun kosong: `site.yml --tags app`, yang juga menyamakan waktu berkas peta di semua web server |
+| Dashboard: "Drone perlu perhatian" padahal drone sudah mendarat | drone tidak mengirim tanda mendarat, jadi tampak hilang. Klik tanda peringatan di kanan atas, lalu *Mengerti* |
+| Angka total laporan diawali `±` | tabelnya terlalu besar untuk dihitung dalam 1 detik, jadi yang tampil perkiraan MySQL; dihitung lagi tiap 30 menit |
 | Tab Uji failover hanya menampilkan perintah terminal (tanpa tombol) | `site.yml --tags app,uji`; cek `vagrant ssh ctrl -c "systemctl status uji-api"` |
 | Tombol uji ditolak ("... masih mati") | sengaja: paling banyak satu server mati per lapisan. Klik *Pulihkan semua* dulu |
 | VIP tidak pindah saat HAProxy lb1 dimatikan | `vagrant ssh lb1 -c "sudo journalctl -u keepalived -n 20 --no-pager"` harus berisi `Quorum lost for tracked process`. Kalau tidak ada: `site.yml --tags keepalived`. Untuk HAProxy yang macet (proses masih ada), cek `keepalived_check_weight`: 150 + weight harus < 100 |
@@ -328,12 +352,14 @@ SSH key ctrl ada di `.lab/` yang **tidak ikut git**. Melihat isi vault:
 
 ```
 Vagrantfile            semua VM (ctrl paling atas)
-scripts/               provisioning Vagrant, ctrl.sh (jalankan perintah di ctrl), start.sh / stop.sh, lint.sh
+scripts/               provisioning Vagrant, ctrl.sh (jalankan perintah di ctrl), start.sh / stop.sh, peta.sh, lint.sh
 .github/workflows/     CI: scripts/lint.sh di setiap push
 ansible/               ansible.cfg, inventory + group_vars, roles, playbooks
-app/                   PHP: dashboard (index + assets/), health, whoami, API telemetry & status
+app/                   PHP: dashboard (index + assets/), health, whoami, API telemetry, status & jejak terbang;
+                       peta offline di assets/peta/ (dibuat scripts/peta.sh)
 tests/                 uji distribusi, probe downtime, simulator drone, benchmark, selisih jam (jam.sh),
-                       matriks skenario (matriks.py, lb_mati_listrik.sh)
+                       matriks skenario (matriks.py, lb_mati_listrik.sh), keamanan, dashboard (layar.mjs,
+                       beban_dashboard.py)
 edge-mesh/             Fase 6: skrip manual mesh fisik (versi VM otomatis: role edge_mesh)
 docs/                  ROADMAP, catatan analisis, topologi, hasil uji
 ```

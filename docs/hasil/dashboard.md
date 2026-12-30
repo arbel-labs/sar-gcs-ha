@@ -4,6 +4,9 @@ Tanggal: 2026-12-15 WIB · halaman `http://192.168.10.10` (lewat VIP). Diuji den
 dikendalikan lewat DevTools Protocol (klik tombol, baca teks di halaman, ambil screenshot), sambil komponen
 lab dimatikan dan dinyalakan dari terminal.
 
+Sejak Fase 13 petanya tidak lagi diambil dari internet, dan ada peringatan drone, mode terang, serta unduhan jejak. Uji
+versi itu: `fase13-dashboard.md`; program ujinya `tests/layar.mjs`. Halaman ini mencatat uji versi 1 dan 2.
+
 ## Versi 2: responsif, satu layar per menu
 
 Permintaan: tampilan mengikuti ukuran layar (HP sampai PC), tiap menu muat satu layar tanpa scroll, teks tidak
@@ -195,4 +198,4 @@ detik dan ikut digilir round robin. Tutup tab dashboard saat mengukur distribusi
 - `api/status.php` hanya membaca. User aplikasi hanya diberi izin SELECT pada SATU tabel
   `performance_schema.replication_group_members`.
 - Leaflet 1.9.4 disimpan di repo (`app/assets/vendor/leaflet`, lisensi BSD-2-Clause, integritas paket npm
-  dicek dengan sha512). Hanya ubin peta yang diambil dari internet (OpenStreetMap).
+  dicek dengan sha512). Dulu hanya ubin peta yang diambil dari internet; sejak Fase 13 petanya juga ada di server sendiri.

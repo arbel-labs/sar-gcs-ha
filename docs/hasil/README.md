@@ -23,6 +23,9 @@ Penamaan: `fase<N>-<skenario>.<ext>`, misalnya:
   `fase11-matriks.md` (otomatis dari `tests/matriks.py --only salah-hapus --folder fase11`); data mentah `fase11/`
 - `fase12-keamanan.md` — firewall, token drone, HTTPS, kuota, akun Router (analisis); matriks lengkap dengan firewall aktif
   `fase12-matriks.md` (otomatis dari `tests/matriks.py --folder fase12`); data mentah `fase12/`
+- `fase13-dashboard.md` — dashboard tanpa internet, beban 1 dan 10 tab, peringatan, tampilan (analisis); gambarnya
+  `fase13-*.png`; matriks singkat `fase13-matriks.md` (otomatis dari `tests/matriks.py --only web,db-primary --folder fase13`);
+  data mentah `fase13/`
 - `uji-matriks.md` dan `uji/` — keluaran bawaan `tests/matriks.py` untuk uji coba, tidak ikut git
 - `screenshot/` — tangkapan layar dashboard, stats HAProxy, terminal
 

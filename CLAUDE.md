@@ -13,7 +13,7 @@ ditambah lewat inventory + 1 perintah.
 
 ## Status kode
 
-Fase 1–12 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
+Fase 1–13 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
 dari nol dengan satu `site.yml` tanpa error (±14 menit), dan web4/db4 bisa ditambah/dikeluarkan dengan satu
 perintah. Fase 6 (edge mesh, opsional) memakai VM `edge` terpisah (`autostart: false`). Fase 7: matriks 10 skenario
 sudah diukur (`docs/hasil/fase7-matriks.md`); laporan Word dan video demo selesai (disimpan lokal, tidak di-push).
@@ -23,9 +23,10 @@ listrik, split brain (`docs/hasil/fase9-failover-lb.md`). Fase 10 (tulis tanpa h
 partisi DB, quorum hilang dipulihkan otomatis (`docs/hasil/fase10-tulis-tanpa-hilang.md`). Fase 11 (backup): backup
 terjadwal di ctrl, salah hapus dipulihkan tanpa menghentikan layanan, umur data 30 hari
 (`docs/hasil/fase11-backup-restore.md`). Fase 12 (keamanan): firewall per peran dengan pembatalan otomatis, token per
-drone + kuota, HTTPS dengan CA lab, akun khusus MySQL Router (`docs/hasil/fase12-keamanan.md`). Fase 13–16 =
-pengembangan lanjutan di `docs/ROADMAP.md` (dashboard, monitoring). Tiap fase yang selesai juga ditulis ke laporan
-pengembangan
+drone + kuota, HTTPS dengan CA lab, akun khusus MySQL Router (`docs/hasil/fase12-keamanan.md`). Fase 13 (dashboard di
+lapangan): peta offline, peringatan drone, jejak GPX/CSV, mode terang, jawaban status di-cache 1 s per web
+(`docs/hasil/fase13-dashboard.md`). Fase 14–16 = pengembangan lanjutan di `docs/ROADMAP.md` (monitoring, dokumentasi akhir).
+Tiap fase yang selesai juga ditulis ke laporan pengembangan
 `docs/laporan/Laporan_Pengembangan_HA_GCS.docx` (lokal, tidak di-push; generator di `E:\dev-cache\laporan`).
 Tugas utama: jalankan per fase sesuai `docs/ROADMAP.md`, temukan error, perbaiki di role, verifikasi.
 
@@ -75,7 +76,8 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 
     Vagrantfile                        # semua VM, RAM per VM, versi box terkunci
     scripts/                           # provision-ctrl.sh, provision-node.sh, ctrl.sh,
-                                       # start.sh / stop.sh (nyalakan/matikan lab), lint.sh (juga dipakai CI)
+                                       # start.sh / stop.sh (nyalakan/matikan lab), lint.sh (juga dipakai CI),
+                                       # peta.sh (Fase 13: potongan peta offline ke app/assets/peta/)
     .github/workflows/ci.yml           # GitHub Actions: menjalankan scripts/lint.sh setiap push
     ansible/ansible.cfg
     ansible/inventory/hosts.ini        # IP + grup (loadbalancers, webservers, dbservers, db_bootstrap, controller)
@@ -99,14 +101,17 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
     ansible/playbooks/scale-in.yml     # keluarkan web4/db4 lagi (-e remove_nodes=web4,db4)
     ansible/playbooks/edge-mesh.yml    # Fase 6: bangun mesh di VM edge
     ansible/playbooks/mesh-ukur.yml    # Fase 6: 5 skenario → docs/hasil/fase6-mesh-ukur.md (templates/*.j2)
-    app/                               # PHP: index (dashboard) + assets/ (JS/CSS, Leaflet), health, whoami,
-                                       # api/telemetry, api/status (JSON untuk dashboard), db.php
+    app/                               # PHP: index (dashboard) + assets/ (JS/CSS, Leaflet, protomaps-leaflet, peta/),
+                                       # health, whoami, api/telemetry, api/status (JSON untuk dashboard),
+                                       # api/jejak (GPX/CSV), db.php, cache.php (APCu: hasil bersama per web server)
     tests/                             # lb_distribution.sh, probe.py, drone_sim.py, bench.sh,
                                        # matriks.py (semua skenario 3x, jalan di ctrl) + matriks_laporan.py (tabelnya),
                                        # keamanan.py (Fase 12: port, token, HTTPS, banjir), klien.py (alamat VIP, CA,
                                        # dan token untuk semua uji),
                                        # lb_mati_listrik.sh (dari laptop: VM lb1 mati mendadak, memakai matriks.py),
-                                       # jam.sh (selisih jam tiap node terhadap ctrl, clockdiff)
+                                       # jam.sh (selisih jam tiap node terhadap ctrl, clockdiff),
+                                       # beban_dashboard.py (Fase 13: query per detik untuk 1 dan 10 tab),
+                                       # layar.mjs (Fase 13: dashboard di Edge/Chrome headless, dari laptop)
     edge-mesh/                         # Fase 6: skrip manual untuk mesh perangkat fisik
     docs/                              # ROADMAP.md, catatan-analisis.md, topologi.svg, hasil/
 
@@ -141,6 +146,10 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - VM lb1 mati listrik (dari Git Bash di laptop, ±4 menit): `./tests/lb_mati_listrik.sh 3 --folder uji`
 - Keamanan: `./scripts/ctrl.sh python3 /vagrant/tests/keamanan.py` (±4 menit; bagian: `port`, `token`, `banjir`, `pindah`)
   dan `py -X utf8 tests/keamanan.py` di laptop (port yang terlihat dari laptop). Selalu jalankan setelah mengubah firewall
+- Dashboard, dari laptop: `node tests/layar.mjs [luar|muat|kontras|peringatan|sembunyi|jejak] [--foto=DIR]` (±1,5 menit,
+  hanya membaca; `luar --kabel` menunggu kabel LAN dicabut). Selalu jalankan setelah mengubah `app/`. Beban:
+  `./scripts/ctrl.sh python3 /vagrant/tests/beban_dashboard.py` (±2 menit, tutup tab dashboard dulu)
+- Peta lokasi lain: `./scripts/peta.sh LINTANG BUJUR [SISI_KM]`, lalu `--tags app`
 - Log di VM: `vagrant ssh lb1 -c "sudo journalctl -u keepalived -n 50 --no-pager"`; backup di ctrl:
   `journalctl -u gcs-backup -u gcs-umur-data`
 - Jam: `./scripts/ctrl.sh ansible all -b -a "chronyc tracking"`, `./scripts/ctrl.sh bash /vagrant/tests/jam.sh`
@@ -292,9 +301,22 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - Dashboard "satu layar per menu": tiap menu harus muat tanpa scroll dari HP 360×620 sampai PC 1920×940, di mode
   Sederhana maupun Detail. Teks panjang diberi kelas `d-only` (hanya tampil di mode Detail). `refit()` di `app.js`
   menambah `is-tight` (sembunyikan `d-only`, jarak rapat) lalu `is-scroll` (upaya terakhir) kalau isi tidak muat.
-  Elemen baru jangan sampai membuat menu jadi `is-scroll`: cek di beberapa ukuran layar (lihat
-  `docs/hasil/dashboard.md`). Setelah mengubah `app/`, deploy dengan `--tags app`; URL aset diberi
-  `?v=<filemtime>`, jadi reload biasa cukup.
+  Elemen baru jangan sampai membuat menu jadi `is-scroll`: cek dengan `node tests/layar.mjs muat`. Setelah mengubah
+  `app/`, deploy dengan `--tags app`; URL aset diberi `?v=<sidik isi>` (sama di semua web), jadi reload biasa cukup.
+- Status dashboard di-cache di tiap web server (`cache.php`, APCu): isi yang sama untuk semua orang masuk `read_lab()`,
+  sedangkan yang berbeda per permintaan (VIP di mana, dijawab web mana) ditambahkan sesudahnya. Kalau terbalik, dashboard
+  menampilkan jalur permintaan orang lain. Tiap web bisa menjawab dengan isi yang umurnya berbeda; `newest()` di `app.js`
+  membuang yang lebih tua lewat `data_ms`.
+- Total laporan: `COUNT(*)` penuh sekali per menit per web (`count_reports()`). Setelah baris dihapus, angkanya baru turun di
+  pergantian menit. Kalau hitungan melewati 1 s, yang tampil perkiraan bertanda `±`.
+- Waktu berkas `area.pmtiles` harus sama di semua web (role `app` menyamakannya dari `area.json`). Kalau beda, ETag-nya
+  beda, dan pustaka pmtiles berhenti memuat peta (`EtagMismatch`) karena potongannya dilayani web yang berganti-ganti.
+- `php-apcu` me-restart Apache saat dipasang; karena itu tugasnya terpisah dengan `throttle: 1`. Jangan digabung ke daftar
+  paket di atasnya.
+- Peringatan "hilang kontak" memakai `contact_s` (kapan laporan terakhir tersimpan), bukan umur posisinya, dan ditahan 10 s
+  setelah layanan sendiri bermasalah (`troubleAt`). Drone yang selesai terbang tetap tampak hilang: tidak ada tanda mendarat.
+- Warna di `app.css` lewat variabel, dengan nilai terpisah di `html[data-tema="terang"]`. Warna baru yang ditulis langsung
+  akan salah di salah satu tema: `node tests/layar.mjs kontras` memeriksanya.
 - Tombol "Uji failover" di dashboard: browser memanggil `uji-api` di ctrl (`https://192.168.10.40:8090`, role `uji_api`,
   tag `uji`), yang menjalankan `sudo systemctl stop|start` lewat SSH dengan key Ansible. Web server sengaja tidak
   diberi hak mematikan node lain. Pengaman di `uji_api.py`: hanya IP laptop (`lab_host_ip`) + ctrl, Origin harus

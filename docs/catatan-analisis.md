@@ -218,7 +218,8 @@ selesai satu fase (Claude Code diminta mencatat di sini).
   hidup → kuorum 2 → "tahan 1 mati"; tinggal 2 → "tanpa cadangan". Untuk penjaga pintu yang dihitung HAProxy-nya,
   karena Keepalived tidak terlihat dari dashboard (lihat poin "Batas yang jujur").
 - **Diuji dengan mesin, bukan dikira-kira.** Browser headless membuka 7 ukuran layar (HP 360 px sampai PC
-  1920 px) × semua menu × 2 mode = 64 tampilan dan mengukur tinggi halaman: semuanya muat tanpa scroll.
+  1920 px) × semua menu × 2 mode dan mengukur tinggi halaman: semuanya muat tanpa scroll. Sejak Fase 13 program ujinya ada di
+  `tests/layar.mjs`, dan tema terang serta keadaan ada peringatan ikut dicoba (312 tampilan).
 - **Tombol uji failover = remote untuk perintah yang sama.** Klik "Matikan web2" di dashboard → browser meminta
   layanan kecil `uji-api` di ctrl → ctrl menjalankan `sudo systemctl stop apache2` di web2 lewat SSH, persis seperti
   mengetik di terminal. Yang diuji tetap layanan aslinya, bukan animasi. Ibarat latihan kebakaran: alarm uji
@@ -699,6 +700,60 @@ Bukti dan angka: `docs/hasil/fase12-keamanan.md`; matriks setelah firewall aktif
   walau tidak ada satu pun laporan drone. Catatan itu hanya informasi untuk admin, bukan penentu failover, jadi cukup
   tiap 5 menit: tinggal 0,5 MB per jam. Analogi: satpam menulis buku tamu lengkap tiap 7 detik hanya untuk bilang ia masih
   berjaga.
+
+## Dashboard di lapangan (Fase 13)
+
+Bukti dan angka: `docs/hasil/fase13-dashboard.md`.
+
+- **Masalah yang diselesaikan.** Tim SAR sering bekerja di tempat tanpa internet dan di bawah matahari, sedangkan
+  dashboard lama mengambil gambar petanya dari internet dan warnanya gelap. Selain itu, setiap dashboard yang dibuka
+  menambah beban database sebesar satu dashboard penuh: 10 orang membuka = 10 kali lipat pekerjaan.
+- **Peta disimpan di server sendiri, dalam satu berkas.** Area operasi (bawaan 10 × 10 km di sekitar posko) diunduh sekali
+  sebelum berangkat dengan `scripts/peta.sh`. Isinya bukan gambar, melainkan data garis jalan, sungai, bangunan, dan
+  namanya (*vector tiles*); browser yang menggambarnya. Karena itu satu berkas 11 MB cukup untuk mode gelap dan terang, dan
+  tetap tajam saat diperbesar.
+- **Browser tidak mengunduh 11 MB.** Di depan berkas PMTiles ada daftar isi. Browser membaca daftar itu, lalu meminta
+  potongan yang sedang dilihat saja ("kirim byte ke-500.000 sampai 540.000", HTTP *Range*), dan Apache biasa sudah bisa
+  melayaninya. Analogi: kamus tebal. Untuk mencari satu kata cukup membuka indeks dan satu halaman, tidak perlu
+  memfotokopi seluruh kamus.
+- **Kenapa tidak menyalin gambar peta dari openstreetmap.org?** Server itu dibiayai donasi, dan aturannya melarang
+  pengambilan massal untuk dipakai offline. Data OpenStreetMap-nya sendiri bebas dipakai asal sumbernya disebut (tertulis
+  di pojok peta), jadi yang diunduh adalah kumpulan data yang memang disediakan untuk itu.
+- **Tiga web server harus terlihat seperti satu.** Potongan peta bisa dilayani web yang berbeda-beda. Apache menandai versi
+  berkas dari ukuran dan waktu berkasnya (*ETag*); kalau waktunya beda di tiap web, browser mengira petanya baru diganti
+  dan berhenti. Karena itu Ansible menyamakan waktu berkasnya di semua web. Analogi: tiga cabang perpustakaan harus punya
+  buku cetakan yang sama, supaya "halaman 120" berarti sama di mana pun.
+- **Jawaban disimpan 1 detik di tiap web server.** Dulu setiap dashboard membuat web bertanya ke dua LB dan database. Sekarang
+  jawaban yang umurnya belum 1 detik dipakai bersama (APCu, memori milik Apache). Analogi: papan pengumuman. Satu orang
+  bertanya ke dalam dan menuliskan jawabannya, yang lain cukup membaca papan.
+- **Kenapa 10 tab = 2,6 kali, bukan 1 kali?** Papannya ada tiga, satu per web server. Satu tab bertanya sekali per detik,
+  jadi selalu ada satu papan yang diperbarui. Sepuluh tab membuat ketiga papan diperbarui tiap detik, jadi paling banyak
+  3 kali, dan berhenti di situ: 100 tab pun tetap 3 kali. Kalau dipakai satu papan bersama (misalnya server Redis), angkanya
+  1 kali, tetapi server itu menjadi titik mati baru yang harus dibuat HA juga.
+- **Menghitung semua laporan itu mahal.** `SELECT COUNT(*)` di MySQL membaca seluruh tabel. Dengan 47 ribu laporan belum
+  terasa, tetapi dulu dilakukan tiap detik untuk tiap tab dan bertambah berat setiap hari. Sekarang seluruhnya dihitung
+  sekali per menit, dan di antaranya hanya ditambah laporan yang baru masuk. Analogi: penjaga museum menghitung semua orang
+  di dalam sekali per jam; di antaranya cukup menghitung yang lewat pintu.
+- **Peringatan punya dua batas, menyala dan padam.** Baterai menyala di bawah 20 %, tetapi baru padam di 23 %. Tanpa jarak
+  itu, sinyal yang naik turun di sekitar batas akan membunyikan alarm berkali-kali. Istilahnya histeresis. Analogi: AC
+  yang menyala di 26 derajat dan mati di 24, bukan menyala-mati terus di 25.
+- **Drone hilang, atau layanannya yang bermasalah?** Kalau database sedang berpindah, laporan semua drone tertahan beberapa
+  detik. Itu bukan drone yang hilang. Dashboard baru membunyikan "hilang kontak" kalau layanannya sendiri sudah normal
+  selama 10 detik. Alarm yang sering salah akhirnya diabaikan orang, dan itu lebih berbahaya daripada tidak ada alarm.
+- **"Kontak" berbeda dari "posisi".** Drone yang baru tersambung lagi mengirim laporan lama dari antreannya. Posisinya lama,
+  tetapi kontaknya sudah ada. Karena itu yang diukur untuk peringatan adalah kapan laporan terakhir *sampai*, bukan kapan
+  dibuat.
+- **Tab yang tidak dilihat berhenti bertanya.** Banyak orang membiarkan dashboard terbuka di tab lain. Browser memberi tahu
+  halaman kalau sedang tersembunyi, dan dashboard berhenti bertanya sampai dibuka lagi. Pengecualiannya kalau suara
+  peringatan dinyalakan: ia tetap bertanya tiap 10 detik, karena justru itu gunanya alarm.
+- **Mode terang bukan sekadar warna dibalik.** Di bawah matahari yang menentukan adalah kontras, yaitu perbandingan terang
+  antara tulisan dan latarnya. Pedoman WCAG meminta minimal 4,5 banding 1. Program uji mengukur semua tulisan di halaman:
+  mode terang paling rendah 5,3. Mode gelap ikut dinaikkan, karena beberapa tulisan abu-abunya ternyata di bawah batas itu.
+- **Warna grafik dihitung untuk mata buta warna.** Sekitar 5–8 % laki-laki sulit membedakan merah dan hijau. Dua dari tiga
+  garis di grafik mode gelap yang lama nyaris sama bagi mereka (jarak warna 3,6; target minimal 8), sekarang 11,5.
+- **Diuji di browser sungguhan, tanpa orang.** `tests/layar.mjs` membuka dashboard di Edge tanpa jendela, memblokir semua
+  alamat di luar lab, mencoba 312 kombinasi tampilan, menekan tombolnya, dan memalsukan keadaan drone di dalam browser.
+  Database tidak disentuh sama sekali.
 
 ## Ide pengembangan (kalau ada waktu)
 

@@ -1,7 +1,7 @@
 # Roadmap — HA GCS Backend (Jarkom Lanjut)
 
-v8 · 30 Des 2026 · Fase 1–12 selesai dan lulus (bukti di `docs/hasil/`). Fase 13–16 = pengembangan lanjutan:
-dashboard dan monitoring.
+v9 · 30 Des 2026 · Fase 1–13 selesai dan lulus (bukti di `docs/hasil/`). Fase 14–16 = pengembangan lanjutan:
+monitoring dan dokumentasi akhir.
 
 Aturan main: satu fase dianggap selesai kalau semua **Cek lulus** terpenuhi, buktinya disimpan di
 `docs/hasil/`, lalu di-commit. Jangan lompat fase, karena tiap fase berdiri di atas fase sebelumnya.
@@ -30,7 +30,7 @@ Ansible dari VM ctrl. Menambah web4 / db4 = buka komentar 1 baris inventory + 1 
 | 10 | Tulis tanpa kehilangan data + partisi DB | `app/api/`, `app_schema.js`, `tests/` | 2 sesi |
 | 11 | Backup, restore, umur data | role baru `backup` (ctrl) | 1–2 sesi |
 | 12 | Keamanan: firewall, token drone, HTTPS | role baru `firewall`, `haproxy`, `app/` | 2 sesi |
-| 13 | Dashboard GCS: peta offline, peringatan, performa | `app/` | 2 sesi |
+| 13 | Dashboard GCS: peta offline, peringatan, performa | `app/`, `scripts/peta.sh`, `tests/layar.mjs` | 2 sesi |
 | 14 | (Opsional) Monitoring + log terpusat | role baru di ctrl | 1–2 sesi |
 | 15 | (Opsional) Multi-laptop | `Vagrantfile`, inventory | 1–2 sesi |
 | 16 | Ukur ulang + dokumentasi akhir | `docs/` | 1–2 sesi |
@@ -394,19 +394,33 @@ belum diuji: VM yang benar-benar baru (web4, db4) dengan firewall.
 
 ## Fase 13 — Dashboard GCS dan performa
 
-Tujuan: dashboard tetap berguna di lapangan tanpa internet dan tidak membebani server walau dibuka banyak orang.
+Tujuan: dashboard tetap berguna di lapangan tanpa internet dan tidak membebani server walau dibuka banyak orang. Selesai
+2026-12-30, bukti: `docs/hasil/fase13-dashboard.md`.
 
-- [ ] Peta offline: area operasi diunduh sekali sebagai satu file (PMTiles) dan dilayani Apache. Tidak menyedot tile
-  dari tile.openstreetmap.org (kebijakan OSM melarang unduhan massal untuk pemakaian offline).
-- [ ] Peringatan aktif: baterai < 20 %, drone hilang kontak, sinyal lemah.
-- [ ] Ekspor jejak terbang (CSV/GPX).
-- [ ] Polling berhenti saat tab tersembunyi; `status.php` di-cache 1 s per web; `COUNT(*)` diganti.
-- [ ] Mode terang/kontras tinggi untuk luar ruangan.
+- [x] Peta offline: area operasi diunduh sekali sebagai satu file (PMTiles, `scripts/peta.sh`) dan dilayani Apache. Tidak
+  menyedot tile dari tile.openstreetmap.org (kebijakan OSM melarang unduhan massal untuk pemakaian offline).
+- [x] Peringatan aktif: baterai < 20 %, drone hilang kontak, sinyal lemah. Batasnya variabel di role `app`.
+- [x] Ekspor jejak terbang (CSV/GPX): klik drone di dashboard, atau `api/jejak.php`.
+- [x] Polling berhenti saat tab tersembunyi; `status.php` di-cache 1 s per web (APCu); `COUNT(*)` seluruh tabel hanya
+  sekali per menit.
+- [x] Mode terang/kontras tinggi untuk luar ruangan. Kontras mode gelap dan warna grafik ikut dibetulkan.
+
+```bash
+./scripts/ctrl.sh ansible-playbook playbooks/site.yml --tags web,app
+./scripts/ctrl.sh python3 /vagrant/tests/beban_dashboard.py
+node tests/layar.mjs
+```
 
 **Cek lulus:**
 - Dashboard dan peta jalan dengan internet laptop diputus
-- Semua menu muat tanpa scroll dari 360×620 sampai 1920×940, mode Sederhana dan Detail (cara cek: `docs/hasil/dashboard.md`)
+- Semua menu muat tanpa scroll dari 360×620 sampai 1920×940, mode Sederhana dan Detail
 - 10 tab terbuka → query DB per detik tidak naik 10× (ukur sebelum/sesudah)
+
+Hasil: sepuluh tab membebani database 2,6 kali satu tab (sebelumnya 9,4 kali), dan balasannya turun dari 70 menjadi 15 ms.
+Dengan browser yang hanya boleh menghubungi lab dan internet kesembilan VM diputus, dashboard dan petanya tetap lengkap. 312
+tampilan muat tanpa scroll. Matriks singkat (web mati, database utama mati): 948 laporan dibuat, 0 hilang, 0 ganda. Saat
+database utama mati dengan sepuluh dashboard terbuka, 950 dari 950 permintaan status berhasil. `site.yml` sesudahnya
+`changed=0`, `lint.sh` lulus. Belum dicoba: mencabut kabel LAN laptop (`node tests/layar.mjs luar --kabel`).
 
 ## Fase 14 — (Opsional) Monitoring dan log terpusat
 
@@ -431,6 +445,8 @@ Tujuan: HA sungguhan, server cadangan ada di mesin fisik lain. Butuh laptop angg
 ## Fase 16 — Ukur ulang dan dokumentasi akhir
 
 - [ ] `matriks.py` lengkap + skenario baru di kondisi akhir; tabel sebelum → sesudah di `docs/hasil/`.
+- [ ] web4 dan db4 dibangun dan diuji dengan firewall aktif (belum pernah sejak Fase 12).
+- [ ] Mengubah pengaturan MySQL me-restart node DB bergiliran, bukan ketiganya sekaligus (handler `Restart mysql`).
 - [ ] README, `catatan-analisis.md`, `CLAUDE.md` diperbarui.
 - [ ] Laporan pengembangan (docx) final.
 - [ ] Putuskan video: tetap, rekaman tambahan, atau rekam ulang.
