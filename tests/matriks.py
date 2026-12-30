@@ -45,6 +45,7 @@ from pathlib import Path
 
 import yaml  # ikut terpasang bersama Ansible
 
+import klien
 import matriks_laporan
 
 ROOT = Path(__file__).resolve().parent.parent          # /vagrant di ctrl
@@ -192,7 +193,7 @@ def restore_all(inv):
 
 def status(inv):
     try:
-        with urllib.request.urlopen(f"http://{inv['vip']}/api/status.php", timeout=1.5) as r:
+        with urllib.request.urlopen(f"https://{inv['vip']}/api/status.php", timeout=1.5, context=klien.TLS) as r:
             return json.load(r)
     except Exception:  # VIP sedang pindah, LB mati, dsb.
         return None
@@ -312,10 +313,10 @@ class Pengukur:
         vip = inv['vip']
         self.procs = [
             subprocess.Popen([sys.executable, str(ROOT / 'tests' / 'probe.py'), '--quiet',
-                              '--url', f'http://{vip}/whoami.php', '--csv', str(self.baca)],
+                              '--url', f'https://{vip}/whoami.php', '--csv', str(self.baca)],
                              stdout=subprocess.DEVNULL),
             subprocess.Popen([sys.executable, str(ROOT / 'tests' / 'drone_sim.py'),
-                              '--url', f'http://{vip}/api/telemetry.php', '--csv', str(self.tulis)],
+                              '--url', f'https://{vip}/api/telemetry.php', '--csv', str(self.tulis)],
                              stdout=subprocess.DEVNULL),
         ]
 

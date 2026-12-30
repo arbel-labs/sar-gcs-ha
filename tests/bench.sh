@@ -5,7 +5,7 @@
 #   # Skenario C (P8): matikan apache di web2 dulu, lalu:
 #   ./scripts/ctrl.sh bash /vagrant/tests/bench.sh web2-mati
 #   # Sebelum VIP ada (Fase 2), arahkan ke lb1:
-#   ./scripts/ctrl.sh env LB_URL=http://192.168.10.11 bash /vagrant/tests/bench.sh fase2
+#   ./scripts/ctrl.sh env LB_URL=https://192.168.10.11 bash /vagrant/tests/bench.sh fase2
 #
 # Hasil disimpan di docs/hasil/bench-<label>-<waktu>.txt
 set -euo pipefail
@@ -13,7 +13,7 @@ set -euo pipefail
 LABEL="${1:-run}"
 N="${N:-1000}"
 C="${C:-50}"
-LB_URL="${LB_URL:-http://192.168.10.10}"
+LB_URL="${LB_URL:-https://192.168.10.10}"
 WEB1_URL="${WEB1_URL:-http://192.168.10.21}"
 OUT_DIR=/vagrant/docs/hasil
 mkdir -p "$OUT_DIR"

@@ -23,6 +23,8 @@ import urllib.request
 from collections import Counter
 from datetime import datetime
 
+import klien
+
 
 def ts(t: float) -> str:
     return datetime.fromtimestamp(t).strftime('%H:%M:%S.%f')[:-3]
@@ -31,7 +33,7 @@ def ts(t: float) -> str:
 def hit(url: str, timeout: float):
     """Kembalikan (status_http, isi_singkat, lb). status 0 = koneksi gagal / timeout."""
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as resp:
+        with urllib.request.urlopen(url, timeout=timeout, context=klien.TLS) as resp:
             body = resp.read(200).decode('utf-8', 'replace').strip()
             return resp.status, body, resp.headers.get('X-Via-LB', '-')
     except urllib.error.HTTPError as err:
@@ -43,7 +45,7 @@ def hit(url: str, timeout: float):
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--url', default='http://192.168.10.10/whoami.php')
+    ap.add_argument('--url', default=f'{klien.VIP}/whoami.php')
     ap.add_argument('--interval', type=float, default=0.2, help='jeda antar request, detik (default 0.2)')
     ap.add_argument('--timeout', type=float, default=1.0, help='batas waktu tiap request, detik (default 1)')
     ap.add_argument('--csv', help='simpan setiap hasil ke file CSV')

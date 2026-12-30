@@ -18,6 +18,8 @@ dulu (paling lama 10 detik), lalu ringkasannya dicetak. Ctrl+C sekali lagi = ber
     python tests/drone_sim.py --drones 3 --interval 1 --csv docs/hasil/fase4-primary-mati.csv
     python tests/drone_sim.py --duration 60    # berhenti sendiri setelah 60 detik (untuk di background)
 
+Tiap kiriman membawa token milik drone itu (Fase 12), dibaca dari .lab/token-drone.json.
+
 CSV: satu baris per percobaan kirim. status 201 = tersimpan, 200 = ternyata sudah tersimpan sebelumnya, 0 = tidak ada
 jawaban, "antre" = laporan dibuat tetapi belum sempat dikirim karena laporan sebelumnya masih gagal. umur_s = umur
 laporan saat percobaan itu selesai.
@@ -40,6 +42,8 @@ from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
+import klien
+
 BASE_LAT, BASE_LON = -6.2088, 106.8456  # titik awal: Jakarta
 
 MAX_OUTBOX = 600     # laporan yang disimpan tiap drone (10 menit pada 1 laporan/detik); penuh = yang tertua dibuang
@@ -51,11 +55,12 @@ def ts(t: float) -> str:
     return datetime.fromtimestamp(t).strftime('%H:%M:%S')
 
 
-def post(url: str, payload: dict, timeout: float):
+def post(url: str, payload: dict, token: str, timeout: float):
     data = json.dumps(payload).encode('utf-8')
-    req = urllib.request.Request(url, data=data, method='POST', headers={'Content-Type': 'application/json'})
+    req = urllib.request.Request(url, data=data, method='POST',
+                                 headers={'Content-Type': 'application/json', 'X-Drone-Token': token})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout, context=klien.TLS) as resp:
             return resp.status, json.loads(resp.read().decode('utf-8') or '{}')
     except urllib.error.HTTPError as err:
         try:
@@ -68,8 +73,9 @@ def post(url: str, payload: dict, timeout: float):
 
 
 class Drone:
-    def __init__(self, number: int):
-        self.id = f'SCOUT-{number}'
+    def __init__(self, drone_id: str, token: str):
+        self.id = drone_id
+        self.token = token
         self.lat = BASE_LAT + random.uniform(-0.01, 0.01)
         self.lon = BASE_LON + random.uniform(-0.01, 0.01)
         self.battery = 100.0
@@ -102,14 +108,14 @@ class Drone:
             report = self.outbox[0]
             # Umur, bukan jam: jam drone bisa salah, sedangkan selisih waktu di drone sendiri tetap benar.
             age = round(time.monotonic() - report['created'], 3)
-            status, reply = post(url, {**report['body'], 'age_s': age}, timeout)
+            status, reply = post(url, {**report['body'], 'age_s': age}, self.token, timeout)
             report['tries'] += 1
             if status in (200, 201) and reply.get('ok'):
                 result = 'ok'
             elif status in (400, 422):
                 result = 'ditolak'   # isi laporannya salah: dikirim ulang pun tetap ditolak
             else:
-                result = 'gagal'     # tidak ada jawaban atau server bermasalah: simpan, coba lagi nanti
+                result = 'gagal'     # server bermasalah, kuota habis (429), token salah (401/403): simpan, coba lagi
             attempts.append((report, result, status, reply, time.monotonic() - report['created']))
             if result == 'gagal':
                 break
@@ -119,7 +125,7 @@ class Drone:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--url', default='http://192.168.10.10/api/telemetry.php')
+    ap.add_argument('--url', default=f'{klien.VIP}/api/telemetry.php')
     ap.add_argument('--drones', type=int, default=3)
     ap.add_argument('--interval', type=float, default=1.0, help='detik antar laporan tiap drone (default 1)')
     ap.add_argument('--timeout', type=float, default=2.0, help='batas waktu tiap request, detik (default 2)')
@@ -128,7 +134,8 @@ def main() -> int:
                     help='berhenti sendiri setelah N detik lalu cetak ringkasan (default 0 = sampai Ctrl+C)')
     args = ap.parse_args()
 
-    drones = [Drone(i + 1) for i in range(args.drones)]
+    tokens = klien.token_drone([f'SCOUT-{i + 1}' for i in range(args.drones)])
+    drones = [Drone(name, token) for name, token in tokens.items()]
     pool = ThreadPoolExecutor(max_workers=args.drones)  # drone saling lepas: satu yang macet tidak menahan yang lain
 
     # Tulis per baris, supaya isi CSV tetap lengkap walau program dihentikan paksa. LF, sesuai aturan repo.
