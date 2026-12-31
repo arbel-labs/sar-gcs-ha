@@ -731,6 +731,7 @@ def run_trial(inv, args, out, name, rnd):
     tulis_rows, tulis_rounds = read_tulis(m.tulis, ref)
     hasil = {
         'skenario': name, 'putaran': rnd, 'mulai': datetime.fromtimestamp(t_start).isoformat(timespec='seconds'),
+        'mulai_unix': round(t_start, 2),  # dipakai tests/monitoring.py untuk mencocokkan grafik
         'aksi': res['aksi'], 'target': res.get('target'), 'primary_baru': res.get('primary_baru'),
         'pemegang_vip': res.get('pemegang_vip'), 'terpotong': res.get('terpotong'),
         'dihapus': res.get('dihapus'),

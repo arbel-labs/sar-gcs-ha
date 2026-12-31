@@ -41,14 +41,15 @@ GRUP = {'lb': 'loadbalancers', 'web': 'webservers', 'db': 'dbservers', 'ctrl': '
 # Port TCP yang boleh terbuka: tujuan → asal → port. Sengaja ditulis sendiri, tidak disalin dari role firewall, supaya
 # kesalahan di aturannya ketahuan di sini.
 HARAPAN = {
-    'lb': {'laptop': {80, 443, 8404}, 'ctrl': {22, 80, 443, 8404}, 'lb': {80, 443, 10000}, 'web': {80, 443, 8404},
+    'lb': {'laptop': {80, 443, 8404}, 'ctrl': {22, 80, 443, 8404, 9100}, 'lb': {80, 443, 10000}, 'web': {80, 443, 8404},
            'db': {80, 443}},
-    'web': {'ctrl': {22, 80}, 'lb': {80}},
-    'db': {'ctrl': {22, 3306}, 'web': {3306}, 'db': {3306}},
-    'ctrl': {'laptop': {8090}},
+    'web': {'ctrl': {22, 80, 9100}, 'lb': {80}},
+    'db': {'ctrl': {22, 3306, 9100}, 'web': {3306}, 'db': {3306}},
+    'ctrl': {'laptop': {3000, 8090}, 'lb': {2514}, 'web': {2514}, 'db': {2514}},
 }
 # Untuk laptop, yang tidak bisa bertanya ke tiap node port apa saja yang sedang dipakai layanannya.
-DIKENAL = {*range(1, 1025), 3306, 6446, 6447, 6448, 6449, 6450, 8080, 8090, 8404, 8443, 10000, 33060, 33061}
+DIKENAL = {*range(1, 1025), 2514, 3000, 3306, 6446, 6447, 6448, 6449, 6450, 8080, 8090, 8404, 8443, 9090, 9100, 9104, 9115,
+           10000, 33060, 33061}
 
 gagal = 0
 
@@ -180,7 +181,7 @@ def uji_port(inv):
         hasil(set(dari_ctrl[ip]) == HARAPAN[peran]['ctrl'],
               f'semua 65.535 port {nama}, dari ctrl: {daftar_port(dari_ctrl[ip])}')
     ketemu = hasil_pindai(dari_lb)[pertama['ctrl'][1]]
-    hasil(not ketemu, f'semua 65.535 port ctrl, dari {cadangan[0]}: {daftar_port(ketemu)}')
+    hasil(set(ketemu) == HARAPAN['ctrl']['lb'], f'semua 65.535 port ctrl, dari {cadangan[0]}: {daftar_port(ketemu)}')
     print(f'        {time.time() - mulai:.0f} s')
 
 
