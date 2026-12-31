@@ -1,0 +1,75 @@
+# Uji aturan di roles/monitoring/templates/aturan.yml.j2 dengan angka buatan, tanpa VM (promtool test rules). Dijalankan
+# scripts/lint.sh, yang menaruh hasil render template itu di sebelah berkas ini. Angka dibaca tiap 1 menit.
+rule_files: [aturan.yml]
+evaluation_interval: 1m
+tests:
+  - name: VIP pindah, lalu VM lb1 mati
+    interval: 1m
+    input_series:
+      - {series: 'up{job="vip", node="lb1"}', values: "1 1 0"}
+      - {series: 'up{job="vip", node="lb2"}', values: "1 1 1"}
+      - {series: 'node_network_address_info{job="vip", node="lb1", address="192.168.10.11"}', values: "1 1 stale"}
+      - {series: 'node_network_address_info{job="vip", node="lb1", address="192.168.10.10"}', values: "1 stale"}
+      - {series: 'node_network_address_info{job="vip", node="lb2", address="192.168.10.10"}', values: "_ 1 1"}
+    promql_expr_test:
+      - expr: gcs:vip
+        eval_time: 0m
+        exp_samples: [{labels: 'gcs:vip{node="lb1"}', value: 1}, {labels: 'gcs:vip{node="lb2"}', value: 0}]
+      - expr: gcs:vip
+        eval_time: 1m
+        exp_samples: [{labels: 'gcs:vip{node="lb1"}', value: 0}, {labels: 'gcs:vip{node="lb2"}', value: 1}]
+      - expr: gcs:vip
+        eval_time: 2m
+        exp_samples: [{labels: 'gcs:vip{node="lb1"}', value: -1}, {labels: 'gcs:vip{node="lb2"}', value: 1}]
+
+  - name: dua LB berbeda pendapat tentang web2
+    interval: 1m
+    input_series:
+      - {series: 'haproxy_server_status{lb="lb1", node="web1", state="UP"}', values: "1"}
+      - {series: 'haproxy_server_status{lb="lb2", node="web1", state="UP"}', values: "1"}
+      - {series: 'haproxy_server_status{lb="lb1", node="web2", state="UP"}', values: "0"}
+      - {series: 'haproxy_server_status{lb="lb2", node="web2", state="UP"}', values: "1"}
+    promql_expr_test:
+      - expr: gcs:web
+        eval_time: 0m
+        exp_samples: [{labels: 'gcs:web{node="web1"}', value: 1}, {labels: 'gcs:web{node="web2"}', value: 0}]
+
+  # db1 mengaku masih database utama dan melihat dua temannya hilang; db2 dan db3 sudah memilih db2. Yang benar: db2.
+  # Semenit kemudian program pengumpul datanya sendiri mati: tidak satu pun database boleh dinyatakan mati.
+  - name: db1 terputus sendirian
+    interval: 1m
+    input_series:
+      - {series: 'up{job="db", pembaca="db1"}', values: "1 0"}
+      - {series: 'up{job="db", pembaca="db2"}', values: "1 0"}
+      - {series: 'up{job="db", pembaca="db3"}', values: "1 0"}
+      - series: >-
+          mysql_perf_schema_replication_group_member_info{pembaca="db1", node="db1", member_state="ONLINE", member_role="PRIMARY"}
+        values: "1 stale"
+      - series: >-
+          mysql_perf_schema_replication_group_member_info{pembaca="db1", node="db2", member_state="UNREACHABLE", member_role="SECONDARY"}
+        values: "1 stale"
+      - series: >-
+          mysql_perf_schema_replication_group_member_info{pembaca="db1", node="db3", member_state="UNREACHABLE", member_role="SECONDARY"}
+        values: "1 stale"
+      - series: >-
+          mysql_perf_schema_replication_group_member_info{pembaca="db2", node="db2", member_state="ONLINE", member_role="PRIMARY"}
+        values: "1 stale"
+      - series: >-
+          mysql_perf_schema_replication_group_member_info{pembaca="db2", node="db3", member_state="RECOVERING", member_role="SECONDARY"}
+        values: "1 stale"
+      - series: >-
+          mysql_perf_schema_replication_group_member_info{pembaca="db3", node="db2", member_state="ONLINE", member_role="PRIMARY"}
+        values: "1 stale"
+      - series: >-
+          mysql_perf_schema_replication_group_member_info{pembaca="db3", node="db3", member_state="ONLINE", member_role="SECONDARY"}
+        values: "1 stale"
+    promql_expr_test:
+      - expr: gcs:db
+        eval_time: 0m
+        exp_samples:
+          - {labels: 'gcs:db{node="db1"}', value: -1}
+          - {labels: 'gcs:db{node="db2"}', value: 2}
+          - {labels: 'gcs:db{node="db3"}', value: 1}
+      - expr: gcs:db
+        eval_time: 1m
+        exp_samples: []

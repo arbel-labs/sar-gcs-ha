@@ -5,8 +5,8 @@
 #   bash scripts/lint.sh                                # di Linux mana pun (CI)
 #
 # Yang dicek: YAML (yamllint), Ansible (syntax-check + ansible-lint), PHP (php -l), shell (shellcheck),
-# Python (parse), JavaScript (node --check), config LB hasil template (haproxy -c, keepalived -t), dan aturan firewall
-# tiap peran (nft -c).
+# Python (parse), JavaScript (node --check), dashboard Grafana (JSON), config LB hasil template (haproxy -c,
+# keepalived -t), aturan firewall tiap peran (nft -c), dan aturan monitoring (promtool, termasuk ujinya).
 # Alat yang tidak terpasang dilewati dengan [SKIP]; CI dan ctrl (scripts/provision-ctrl.sh) memasang semuanya.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -35,12 +35,15 @@ skip() { echo "[SKIP]  $1"; }
 : > "$TMP/ansible.cfg"
 export ANSIBLE_CONFIG="$TMP/ansible.cfg" ANSIBLE_ROLES_PATH="$ROOT/ansible/roles" ANSIBLE_NOCOLOR=1
 export ANSIBLE_LOCALHOST_WARNING=False ANSIBLE_INVENTORY_UNPARSED_WARNING=False ANSIBLE_DEPRECATION_WARNINGS=False
+# Kegagalan task ditulis ke stderr, supaya alasannya tetap terlihat walaupun output biasa dibuang (>/dev/null).
+export ANSIBLE_DISPLAY_FAILED_STDERR=True
 
 mapfile -t SH < <(ls scripts/*.sh tests/*.sh edge-mesh/*.sh; grep -rlE '^#!.*\bbash$' ansible/roles/*/files)
 mapfile -t PHP < <(find app -name '*.php' -not -path '*/vendor/*' | sort)
 mapfile -t PY < <(ls tests/*.py ansible/roles/*/files/*.py ansible/playbooks/filter_plugins/*.py)
 mapfile -t JS < <(ls app/assets/*.js tests/*.mjs)
 mapfile -t PB < <(ls ansible/playbooks/*.yml)
+mapfile -t JSON < <(ls ansible/roles/*/files/*.json)
 
 if ada yamllint; then cek "yamllint" yamllint -s .; else skip "yamllint tidak terpasang"; fi
 
@@ -62,15 +65,19 @@ cek "python parse (${#PY[@]} berkas)" python3 -c 'import ast, sys
 for f in sys.argv[1:]:
     ast.parse(open(f, encoding="utf-8").read(), f)' "${PY[@]}"
 
+cek "json (${#JSON[@]} berkas)" python3 -c 'import json, sys
+for f in sys.argv[1:]:
+    json.load(open(f, encoding="utf-8"))' "${JSON[@]}"
+
 if ada node; then
   nodelint() { local f; for f in "${JS[@]}"; do node --check "$f" || return 1; done; }
   cek "node --check (${#JS[@]} berkas)" nodelint
 else skip "node tidak terpasang"; fi
 
-# Render template HAProxy, Keepalived, dan firewall dari inventory, lalu validasi dengan programnya sendiri
+# Render template HAProxy, Keepalived, firewall, dan Prometheus dari inventory, lalu validasi dengan programnya sendiri
 # (sama seperti role memvalidasi sebelum memasang). Inventory disalin tanpa vault; password diganti
 # nilai palsu, sertifikat diganti sertifikat sementara, dan kartu jaringan diganti kartu milik mesin ini.
-if ada ansible-playbook && { ada haproxy || ada keepalived || ada nft; }; then
+if ada ansible-playbook && { ada haproxy || ada keepalived || ada nft || ada promtool; }; then
   mkdir -p "$TMP/inv/group_vars/all"
   cp ansible/inventory/hosts.ini "$TMP/inv/"
   cp ansible/inventory/group_vars/*.yml "$TMP/inv/group_vars/"
@@ -86,7 +93,7 @@ if ada ansible-playbook && { ada haproxy || ada keepalived || ada nft; }; then
   # user biasa, ia tidak bisa berganti ke `script_user root`, jadi skrip cek chk_haproxy dinilai tidak aman dan
   # config ditolak (rc 5) walaupun config-nya benar.
   if [ "$(id -u)" -eq 0 ]; then ROOT_CMD=(env); elif sudo -n true 2>/dev/null; then ROOT_CMD=(sudo -n); else ROOT_CMD=(); fi
-  if cek "render template LB + firewall" render; then
+  if cek "render template LB, firewall, Prometheus" render; then
     if ada haproxy; then
       hacheck() { local f; for f in "$TMP"/haproxy-*.cfg; do haproxy -c -q -f "$f" || return 1; done; }
       cek "haproxy -c (config hasil template)" hacheck
@@ -99,8 +106,15 @@ if ada ansible-playbook && { ada haproxy || ada keepalived || ada nft; }; then
       kacheck() { local f; for f in "$TMP"/keepalived-*.conf; do "${ROOT_CMD[@]}" keepalived -t -f "$f" || return 1; done; }
       cek "keepalived -t (config hasil template)" kacheck
     else skip "keepalived -t (butuh keepalived, dan root atau sudo tanpa password)"; fi
+    if ada promtool; then
+      promcheck() {
+        cp tests/aturan-monitoring.yml "$TMP/" && promtool check config --syntax-only "$TMP/prometheus.yml" &&
+        promtool check rules "$TMP/aturan.yml" && promtool test rules "$TMP/aturan-monitoring.yml"
+      }
+      cek "promtool (pengaturan dan uji aturan monitoring)" promcheck
+    else skip "promtool tidak terpasang (paket prometheus; di ctrl dipasang --tags monitoring)"; fi
   fi
-else skip "validasi config LB dan firewall (butuh ansible + haproxy/keepalived/nftables)"; fi
+else skip "validasi config hasil template (butuh ansible + haproxy/keepalived/nftables/prometheus)"; fi
 
 echo
 if [ "$GAGAL" -eq 0 ]; then echo "Semua pemeriksaan lulus."; else echo "Ada pemeriksaan yang GAGAL (lihat di atas)."; fi

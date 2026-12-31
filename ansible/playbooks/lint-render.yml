@@ -1,6 +1,6 @@
 ---
-# Dipakai scripts/lint.sh (lokal dan CI), bukan untuk lab: render template HAProxy, Keepalived, dan firewall dari
-# inventory ke folder sementara, supaya bisa divalidasi dengan haproxy -c, keepalived -t, dan nft -c tanpa VM.
+# Dipakai scripts/lint.sh (lokal dan CI), bukan untuk lab: render template HAProxy, Keepalived, firewall, dan Prometheus
+# dari inventory ke folder sementara, supaya bisa divalidasi dengan programnya sendiri tanpa VM.
 # Dijalankan lint.sh dengan inventory salinan (tanpa vault); nilai khusus mesin ini dikirim lewat -e (lihat lint.sh).
 - name: Render config load balancer untuk divalidasi
   hosts: loadbalancers
@@ -36,4 +36,19 @@
         src: ../roles/firewall/templates/aturan.nft.j2
         dest: "{{ out_dir }}/firewall-{{ inventory_hostname }}.nft"
         mode: "0644"
+      delegate_to: localhost
+
+- name: Render pengaturan Prometheus untuk divalidasi
+  hosts: controller
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../roles/monitoring/defaults/main.yml
+  tasks:
+    - name: Render daftar yang dipantau dan aturannya
+      ansible.builtin.template:
+        src: "../roles/monitoring/templates/{{ item }}.j2"
+        dest: "{{ out_dir }}/{{ item }}"
+        mode: "0644"
+      loop: [prometheus.yml, aturan.yml]
       delegate_to: localhost
