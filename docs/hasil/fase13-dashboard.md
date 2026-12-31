@@ -159,9 +159,8 @@ Database utama lalu dimatikan sekali lagi dengan sepuluh dashboard terbuka. Dari
   menjalankannya.
 - **Peringatan butuh halaman yang terbuka.** Yang menilai adalah browser, bukan server. Kalau tidak ada yang membuka dashboard,
   tidak ada yang diperingatkan. Suara mati lagi setelah halaman dimuat ulang, karena browser mewajibkan satu klik dulu.
-- **Belum diuji: tab tersembunyi lebih dari 5 menit dengan suara menyala.** Chrome dan Edge memperlambat tab seperti itu, jadi
-  peringatannya bisa terlambat sampai ±1 menit. Untuk mengandalkan suaranya, biarkan dashboard terlihat di layar.
-- **Belum diuji: lebih dari 20 drone sekaligus.** Batas 100 drone baru diperiksa dari kodenya, bukan dari percobaan.
+- **Dua hal belum diuji di fase ini, dan sudah di Fase 14** (`fase14-monitoring.md`, bagian 6): suara peringatan di tab yang
+  lama tersembunyi, dan lebih dari 20 drone sekaligus.
 - **Isi dashboard bisa tertinggal sampai 1 detik**, dan jumlah laporan sampai 1 menit setelah ada yang dihapus. Penambahan tetap
   langsung terlihat.
 - **Di luar kotak 10 × 10 km petanya kosong.** Drone dan jejaknya tetap tampil. Garis putus-putus menandai batasnya.

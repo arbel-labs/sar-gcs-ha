@@ -13,7 +13,7 @@ ditambah lewat inventory + 1 perintah.
 
 ## Status kode
 
-Fase 1–13 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
+Fase 1–14 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
 dari nol dengan satu `site.yml` tanpa error (±14 menit), dan web4/db4 bisa ditambah/dikeluarkan dengan satu
 perintah. Fase 6 (edge mesh, opsional) memakai VM `edge` terpisah (`autostart: false`). Fase 7: matriks 10 skenario
 sudah diukur (`docs/hasil/fase7-matriks.md`); laporan Word dan video demo selesai (disimpan lokal, tidak di-push).
@@ -25,7 +25,9 @@ terjadwal di ctrl, salah hapus dipulihkan tanpa menghentikan layanan, umur data 
 (`docs/hasil/fase11-backup-restore.md`). Fase 12 (keamanan): firewall per peran dengan pembatalan otomatis, token per
 drone + kuota, HTTPS dengan CA lab, akun khusus MySQL Router (`docs/hasil/fase12-keamanan.md`). Fase 13 (dashboard di
 lapangan): peta offline, peringatan drone, jejak GPX/CSV, mode terang, jawaban status di-cache 1 s per web
-(`docs/hasil/fase13-dashboard.md`). Fase 14–16 = pengembangan lanjutan di `docs/ROADMAP.md` (monitoring, dokumentasi akhir).
+(`docs/hasil/fase13-dashboard.md`). Fase 14 (riwayat): Prometheus + Grafana dan log semua VM di ctrl, layanan tidak bergantung
+padanya (`docs/hasil/fase14-monitoring.md`). Fase 15–16 = pengembangan lanjutan di `docs/ROADMAP.md` (multi-laptop,
+dokumentasi akhir).
 Tiap fase yang selesai juga ditulis ke laporan pengembangan
 `docs/laporan/Laporan_Pengembangan_HA_GCS.docx` (lokal, tidak di-push; generator di `E:\dev-cache\laporan`).
 Tugas utama: jalankan per fase sesuai `docs/ROADMAP.md`, temukan error, perbaiki di role, verifikasi.
@@ -88,6 +90,8 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
                                        # backup (Fase 11, di ctrl: files/gcs_backup.py + systemd timer),
                                        # firewall (Fase 12: nftables per peran; daftar port di defaults/main.yml),
                                        # tls (Fase 12, di ctrl: CA lab + sertifikat untuk LB dan ctrl),
+                                       # monitoring_node (Fase 14, semua VM: node exporter + kirim log),
+                                       # monitoring (Fase 14, di ctrl: Prometheus, Grafana, log semua VM, gcs-log),
                                        # edge_mesh (Fase 6: skrip edge-mesh, mesh-ukur, layanan edge-mesh)
     ansible/roles/innodb_cluster/files/*.js   # skrip AdminAPI, dijalankan mysqlsh dari ctrl
     ansible/playbooks/site.yml         # bangun semuanya (pakai --tags per fase)
@@ -111,7 +115,10 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
                                        # lb_mati_listrik.sh (dari laptop: VM lb1 mati mendadak, memakai matriks.py),
                                        # jam.sh (selisih jam tiap node terhadap ctrl, clockdiff),
                                        # beban_dashboard.py (Fase 13: query per detik untuk 1 dan 10 tab),
-                                       # layar.mjs (Fase 13: dashboard di Edge/Chrome headless, dari laptop)
+                                       # layar.mjs (Fase 13: dashboard di Edge/Chrome headless, dari laptop),
+                                       # monitoring.py (Fase 14, di ctrl: sumber angka, grafik, log; `cocok` = grafik
+                                       # dibandingkan dengan hasil matriks.py), ctrl_mati.sh (dari laptop: ctrl mati),
+                                       # aturan-monitoring.yml (uji aturan Prometheus, dijalankan lint.sh)
     edge-mesh/                         # Fase 6: skrip manual untuk mesh perangkat fisik
     docs/                              # ROADMAP.md, catatan-analisis.md, topologi.svg, hasil/
 
@@ -146,11 +153,14 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - VM lb1 mati listrik (dari Git Bash di laptop, ±4 menit): `./tests/lb_mati_listrik.sh 3 --folder uji`
 - Keamanan: `./scripts/ctrl.sh python3 /vagrant/tests/keamanan.py` (±4 menit; bagian: `port`, `token`, `banjir`, `pindah`)
   dan `py -X utf8 tests/keamanan.py` di laptop (port yang terlihat dari laptop). Selalu jalankan setelah mengubah firewall
-- Dashboard, dari laptop: `node tests/layar.mjs [luar|muat|kontras|peringatan|sembunyi|jejak] [--foto=DIR]` (±1,5 menit,
+- Dashboard, dari laptop: `node tests/layar.mjs [luar|muat|kontras|peringatan|sembunyi|banyak|jejak] [--foto=DIR]` (±2,5 menit,
   hanya membaca; `luar --kabel` menunggu kabel LAN dicabut). Selalu jalankan setelah mengubah `app/`. Beban:
   `./scripts/ctrl.sh python3 /vagrant/tests/beban_dashboard.py` (±2 menit, tutup tab dashboard dulu)
+- Monitoring: `./scripts/ctrl.sh python3 /vagrant/tests/monitoring.py` (±15 s); setelah matriks:
+  `monitoring.py cocok --folder faseN`. ctrl mati: `./tests/ctrl_mati.sh` (dari Git Bash di laptop, ±3 menit).
+  Grafik: `https://192.168.10.40:3000/d/lab?kiosk`. Log: `./scripts/ctrl.sh gcs-log [vm ...] [-p program] [--sejak 10m] [-f]`
 - Peta lokasi lain: `./scripts/peta.sh LINTANG BUJUR [SISI_KM]`, lalu `--tags app`
-- Log di VM: `vagrant ssh lb1 -c "sudo journalctl -u keepalived -n 50 --no-pager"`; backup di ctrl:
+- Log lengkap di VM-nya: `vagrant ssh lb1 -c "sudo journalctl -u keepalived -n 50 --no-pager"`; backup di ctrl:
   `journalctl -u gcs-backup -u gcs-umur-data`
 - Jam: `./scripts/ctrl.sh ansible all -b -a "chronyc tracking"`, `./scripts/ctrl.sh bash /vagrant/tests/jam.sh`
 
@@ -325,8 +335,31 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   Log aksi: `journalctl -u uji-api` di ctrl.
 - Template yang membaca `groups[...]` (haproxy.cfg, config.php, uji-api.json, config.json backup) harus mengecualikan node
   yang sedang dikeluarkan (`haproxy_exclude_backends`, `app_exclude_nodes`, `uji_api_exclude_nodes`,
-  `backup_exclude_nodes`, `firewall_exclude_nodes`, `router_exclude_nodes`, diisi `scale-in.yml`).
+  `backup_exclude_nodes`, `monitoring_exclude_nodes`, `firewall_exclude_nodes`, `router_exclude_nodes`, diisi `scale-in.yml`).
   Kalau ada template baru seperti itu, tambahkan juga ke `scale-in.yml`.
+- Monitoring (Fase 14, role `monitoring` di ctrl):
+  - Prometheus hanya menyimpan angka yang dipakai grafik (`metric_relabel_configs` di `prometheus.yml.j2`). Grafik baru yang
+    memakai angka lain akan kosong sampai nama angkanya ditambahkan di sana. `monitoring.py grafik` memeriksa semua kueri.
+  - Keadaan server disimpulkan di `aturan.yml.j2` (`gcs:vip`, `gcs:web`, `gcs:db`); dipakai grafik dan `monitoring.py`. Ujinya
+    `tests/aturan-monitoring.yml` (dijalankan `lint.sh`): ubah bersamaan.
+  - `up{job="db"}` = program pengumpul di ctrl, bukan MySQL (tetap 1 saat MySQL mati).
+  - Tiap 2 s ctrl bertanya sekali ke layanan lewat VIP dan ikut round robin, jadi hitungan `lb_distribution.sh` bisa bergeser 1.
+  - Semua programnya di `monitoring.slice` (giliran CPU/disk paling belakang, RAM paling banyak 800 MB). `services.yml` sengaja
+    tidak menyalakannya: boleh dimatikan untuk menghemat RAM, dan `start.sh` tidak menganggapnya masalah.
+  - Dashboard Grafana hanya bisa diubah lewat `lab.json`. Kotak angka, garis waktu, dan tiga grafiknya harus tetap muat di
+    1536×730.
+- Log terpusat: rsyslog → ctrl lewat RELP (tiap baris dikonfirmasi). AppArmor hanya membolehkan rsyslogd membaca pengaturan di
+  `/etc/rsyslog.d`, jadi `validate:` tidak bisa dipakai; `rsyslogd -N1` dijalankan setelah berkasnya terpasang. Izin melihat isi
+  `/var/log` (`/etc/apparmor.d/rsyslog.d/gcs`) jangan dihapus: tanpa itu berkas log yang dirotasi kadang tidak diikuti lagi,
+  tanpa pesan galat. Log yang bising disaring di `rsyslog-kirim.conf.j2`. `timeout="10"` di sana juga berarti lama VM menunggu
+  saat dimatikan kalau ctrl tidak menjawab, dan ctrl sendiri selalu menunggu selama itu. Dengan 30, `vagrant halt ctrl` butuh
+  46 s, padahal Vagrant mematikan paksa setelah 60 s.
+- Variabel milik grup lain (mis. `haproxy_stats_port`) tidak dikenal di ctrl: ambil lewat `hostvars[h]['...']`.
+- RAM VM inti berjumlah 6.656 MB dan sengaja tidak ditambah di Fase 14: ctrl 1.280, LB 384 (dulu 1.024 dan 512). Tiga layanan
+  bawaan Ubuntu yang tidak dipakai (multipathd, ModemManager, udisks2) dimatikan di role common, ±50 MB per VM.
+- Polling dashboard tidak ikut diperlambat Chrome di tab yang lama tersembunyi, karena `schedule()` selalu dipanggil dari jawaban
+  `fetch`. Kalau diganti `setInterval` atau `setTimeout` berantai, peringatan bersuara bisa terlambat sampai 1 menit.
+  `layar.mjs sembunyi` mengujinya.
 - Jangan mengubah file role saat playbook sedang berjalan: template dibaca saat task jalan, defaults saat play
   mulai, jadi run itu bisa gagal dengan variabel tidak terdefinisi.
 - site.yml yang langsung dijalankan setelah `vagrant up` node baru bisa membuat beberapa tulis DB timeout (> 2 s):

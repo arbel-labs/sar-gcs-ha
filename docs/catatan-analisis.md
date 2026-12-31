@@ -755,9 +755,52 @@ Bukti dan angka: `docs/hasil/fase13-dashboard.md`.
   alamat di luar lab, mencoba 312 kombinasi tampilan, menekan tombolnya, dan memalsukan keadaan drone di dalam browser.
   Database tidak disentuh sama sekali.
 
+## Monitoring dan log terpusat (Fase 14)
+
+- **Bedanya dengan dashboard GCS.** Dashboard GCS menjawab "bagaimana keadaannya sekarang?", seperti spidometer. Monitoring
+  menjawab "apa yang terjadi tadi, dan urutannya bagaimana?", seperti kotak hitam pesawat. Tanpa itu, kejadian jam dua
+  malam hanya bisa ditebak.
+- **Prometheus = buku catatan, Grafana = papan gambarnya.** Prometheus mengumpulkan dan menyimpan angka. Grafana tidak
+  menyimpan apa pun: ia bertanya ke Prometheus lalu menggambar. Grafana boleh dimatikan, catatannya tetap berjalan.
+- **Prometheus yang bertanya, bukan server yang melapor.** Tiap 2 detik ctrl mendatangi setiap server. Analogi: petugas ronda
+  yang mengetuk tiap pintu. Kalau petugas hanya menunggu laporan, rumah yang kosong dan rumah yang lupa melapor terlihat
+  sama. Dengan mengetuk, yang tidak menjawab langsung ketahuan.
+- **Kenapa ditaruh di ctrl dan tidak dibuat HA?** Karena layanan tidak bergantung padanya. ctrl mati berarti grafiknya bolong,
+  bukan drone yang gagal melapor; ini diuji dengan benar-benar mematikan ctrl. Membuat monitoring ikut HA butuh VM tambahan
+  untuk sesuatu yang bukan layanan utama.
+- **Monitoring harus mengalah.** ctrl juga menjalankan Ansible dan backup. Semua program monitoring dimasukkan ke satu
+  kelompok (*slice* systemd) dengan jatah RAM bersama dan giliran CPU paling belakang. Analogi: penonton boleh berdiri di
+  pinggir jalan, tetapi minggir kalau ambulans lewat.
+- **Angka mentah belum menjawab pertanyaan.** Aturan di Prometheus meringkasnya jadi satu angka per server, misalnya "1 =
+  memegang VIP, 0 = siaga, -1 = mati". Grafik dan program uji membaca angka yang sama, jadi yang diuji memang yang
+  ditampilkan.
+- **Database yang terputus tetap mengaku sebagai database utama.** Ia tidak tahu dua temannya sudah memilih yang baru. Kalau
+  semua pengakuan dipercaya, grafiknya menampilkan dua database utama. Karena itu yang dipakai hanya pendapat node yang
+  masih melihat lebih dari separuh anggota. Analogi: ketua rapat yang terkunci di luar ruangan tetap merasa ketua; yang
+  ditanya adalah orang-orang di dalam ruangan.
+- **"Tidak tahu" bukan "mati".** Kalau yang rusak adalah program pengumpul datanya, grafik dibiarkan kosong, bukan digambar
+  merah. Versi pertamanya salah di sini: saat pengumpul data di-restart, ketiga database tergambar mati selama 4 detik.
+  Aturannya dibetulkan, dan kasus itu sekarang ikut diuji otomatis tanpa VM (`promtool test rules`).
+- **Log dikirim seperti surat tercatat.** Pengiriman log yang umum (UDP) seperti melempar kertas lewat pagar: kalau
+  penerimanya tidak ada, hilang. Di sini dipakai RELP: tiap baris harus dijawab "sudah diterima". Selama ctrl mati, log
+  menunggu di VM-nya masing-masing, lalu dikirim dengan jam kejadiannya, bukan jam sampainya. Kalau satu baris terkirim dua
+  kali, `gcs-log` membuang kembarannya.
+- **Surat tercatat juga punya sisi buruk: menunggu tanda terima.** ctrl mengirim lognya sendiri ke dirinya sendiri. Saat
+  dimatikan, bagian penerimanya berhenti lebih dulu, lalu bagian pengirimnya menunggu tanda terima yang tidak akan datang. Dengan
+  batas 30 detik, mematikan ctrl butuh 46 detik, mendekati 60 detik saat Vagrant mencabut paksa. Batasnya sekarang 10 detik.
+- **Kenapa urutan antar-VM bisa dipercaya?** Karena jam semua VM disamakan ke ctrl (Fase 8, selisih 1–2 ms). Tanpa itu, log
+  bisa menunjukkan lb2 mengambil VIP sebelum lb1 melepasnya.
+- **Tidak semua log dikirim.** Catatan tiap permintaan HAProxy, tiap login SSH, dan tiap langkah Ansible jumlahnya ribuan dan
+  menenggelamkan satu baris yang dicari. Semuanya tetap ada di VM asalnya.
+- **Firewall dan AppArmor ikut diuji, bukan dimatikan.** rsyslog dijaga AppArmor, yang melarangnya melihat isi folder
+  `/var/log`. Akibatnya baru terasa setelah berkas log diganti (rotasi harian): kadang berkas barunya tidak ditemukan, dan
+  sejak itu lognya diam-diam berhenti terkirim. Yang ditambahkan hanya izin yang kurang itu.
+- **Program bawaan yang tidak dipakai dimatikan.** Tiga layanan Ubuntu (untuk disk jaringan kantor, modem, dan flashdisk)
+  menghabiskan ±50 MB di tiap VM. Di VM 384–512 MB itu lebih dari sepersepuluh RAM-nya.
+
 ## Ide pengembangan (kalau ada waktu)
 
-Ide yang sudah dijadwalkan ada di `docs/ROADMAP.md` (Fase 13–16). Sisanya:
+Ide yang sudah dijadwalkan ada di `docs/ROADMAP.md` (Fase 15–16). Sisanya:
 
 - Kartu jaringan virtio, bukan e1000 emulasi, supaya tidak ada lagi "Tx Unit Hang" setelah VM di-resume. Perlu
   `default_nic_type` untuk semua kartu dan uji ulang urutan nama interface (`eth0` NAT, `eth1` lab).
@@ -767,7 +810,7 @@ Ide lama (sudah masuk ROADMAP):
 - `consistency: BEFORE_ON_PRIMARY_FAILOVER` di InnoDB Cluster supaya primary baru tidak melayani data basi. Selesai di
   Fase 10 (ternyata sudah bawaan MySQL 8.4; sekarang dijaga oleh role).
 - Firewall dengan aturan eksplisit: VRRP (protokol 112) antar LB, 3306 antar DB, 80 dari LB. Selesai di Fase 12.
-- Monitoring (Prometheus + Grafana) untuk grafik saat failover.
+- Monitoring (Prometheus + Grafana) untuk grafik saat failover. Selesai di Fase 14.
 - Mempercepat failover saat HAProxy *macet* (sekarang ±8 s, Fase 9): `interval 1` di `chk_haproxy`. HAProxy yang mati
   sudah ditangani di Fase 9.
 - Keepalived menyalakan ulang dirinya setelah crash total: drop-in systemd `Restart=on-failure` (paket Ubuntu tidak

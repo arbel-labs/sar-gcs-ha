@@ -1,7 +1,7 @@
 # Roadmap — HA GCS Backend (Jarkom Lanjut)
 
-v9 · 30 Des 2026 · Fase 1–13 selesai dan lulus (bukti di `docs/hasil/`). Fase 14–16 = pengembangan lanjutan:
-monitoring dan dokumentasi akhir.
+v10 · 31 Des 2026 · Fase 1–14 selesai dan lulus (bukti di `docs/hasil/`). Fase 15–16 = pengembangan lanjutan:
+beberapa laptop dan dokumentasi akhir.
 
 Aturan main: satu fase dianggap selesai kalau semua **Cek lulus** terpenuhi, buktinya disimpan di
 `docs/hasil/`, lalu di-commit. Jangan lompat fase, karena tiap fase berdiri di atas fase sebelumnya.
@@ -31,7 +31,7 @@ Ansible dari VM ctrl. Menambah web4 / db4 = buka komentar 1 baris inventory + 1 
 | 11 | Backup, restore, umur data | role baru `backup` (ctrl) | 1–2 sesi |
 | 12 | Keamanan: firewall, token drone, HTTPS | role baru `firewall`, `haproxy`, `app/` | 2 sesi |
 | 13 | Dashboard GCS: peta offline, peringatan, performa | `app/`, `scripts/peta.sh`, `tests/layar.mjs` | 2 sesi |
-| 14 | (Opsional) Monitoring + log terpusat | role baru di ctrl | 1–2 sesi |
+| 14 | Monitoring + log terpusat | role `monitoring_node`, `monitoring`, `tests/monitoring.py` | 1–2 sesi |
 | 15 | (Opsional) Multi-laptop | `Vagrantfile`, inventory | 1–2 sesi |
 | 16 | Ukur ulang + dokumentasi akhir | `docs/` | 1–2 sesi |
 
@@ -53,8 +53,8 @@ Sizing VM (sudah diatur di `Vagrantfile`):
 
 | Node | RAM | Jumlah |
 |---|---|---|
-| ctrl | 1 GB | 1 |
-| lb1, lb2 | 512 MB | 2 |
+| ctrl | 1,25 GB (1 GB sampai Fase 13) | 1 |
+| lb1, lb2 | 384 MB (512 MB sampai Fase 13) | 2 |
 | web1–web3 (+web4) | 512 MB | 3 (+1) |
 | db1–db3 (+db4) | 1 GB | 3 (+1) |
 
@@ -422,16 +422,36 @@ tampilan muat tanpa scroll. Matriks singkat (web mati, database utama mati): 948
 database utama mati dengan sepuluh dashboard terbuka, 950 dari 950 permintaan status berhasil. `site.yml` sesudahnya
 `changed=0`, `lint.sh` lulus. Belum dicoba: mencabut kabel LAN laptop (`node tests/layar.mjs luar --kabel`).
 
-## Fase 14 — (Opsional) Monitoring dan log terpusat
+## Fase 14 — Monitoring dan log terpusat
 
-Tujuan: kejadian failover terlihat sebagai grafik, log semua VM terbaca dari satu tempat.
+Tujuan: kejadian failover terlihat sebagai grafik, log semua VM terbaca dari satu tempat. Selesai 2026-12-31, bukti:
+`docs/hasil/fase14-monitoring.md`.
 
-- [ ] Prometheus di ctrl + exporter (node, HAProxy, MySQL), Grafana dengan panel VIP, backend, primary, latensi. RAM
-  ctrl mungkin perlu naik ke 1,5 GB (web4/db4 tetap mati).
-- [ ] rsyslog: log semua VM dikirim ke ctrl.
+- [x] Prometheus di ctrl + pengumpul data (VM, HAProxy, MySQL, dan layanan dari sisi client), Grafana dengan satu garis waktu
+  untuk semua server. Riwayat 30 hari. Jumlah RAM semua VM tidak bertambah: ctrl naik ke 1,25 GB, diambil dari kedua LB.
+- [x] Log semua VM dikirim ke ctrl (rsyslog + RELP) dan dibaca urut waktu dengan `gcs-log`. Selama ctrl mati, log menunggu di
+  VM-nya.
+- [x] Sisa Fase 13: dashboard dicoba dengan 100 drone, dan suara peringatan diuji di tab yang sudah diperlambat browser.
 
-**Cek lulus:** saat matriks jalan, grafik memperlihatkan VIP pindah dan primary berganti · log keepalived lb1 + lb2
-terbaca berurutan dari ctrl.
+```bash
+vagrant provision ctrl                 # dua password baru di vault
+vagrant reload ctrl lb1 lb2            # RAM baru; satu per satu kalau lab sedang dipakai
+./scripts/ctrl.sh ansible-playbook playbooks/site.yml
+./scripts/ctrl.sh python3 /vagrant/tests/monitoring.py
+./tests/ctrl_mati.sh
+```
+
+**Cek lulus:**
+- Saat matriks jalan, grafik memperlihatkan VIP pindah dan database utama berganti, pada waktu yang dicatat matriks
+- Log Keepalived lb1 dan lb2 terbaca berurutan dari ctrl
+- ctrl mati: tidak ada permintaan yang gagal, tidak ada laporan yang hilang
+- Hanya port yang dibutuhkan yang terbuka, `site.yml` `changed=0`, `lint.sh` dan CI lulus
+
+Hasil: di matriks 9 percobaan (web mati, HAProxy mati, database utama mati), 18 dari 18 kejadian terlihat di grafik pada waktu yang
+dicatat matriks (selisih paling jauh 2,8 detik), dan 54 catatan Keepalived kedua LB di ctrl sama persis dengan jurnal di VM-nya.
+1.209 laporan dibuat, 0 hilang, 0 ganda. ctrl dimatikan selagi drone mengirim: 0 kiriman gagal, dan log yang tertahan sampai semua
+setelah ctrl menyala. Monitoring memakai ±400 MB di ctrl; jumlah RAM semua VM tetap. `site.yml` sesudahnya `changed=0`, `lint.sh`
+lulus. Belum diuji: web4 dan db4 dengan firewall dan monitoring aktif (Fase 16).
 
 ## Fase 15 — (Opsional) Multi-laptop
 
@@ -445,10 +465,8 @@ Tujuan: HA sungguhan, server cadangan ada di mesin fisik lain. Butuh laptop angg
 ## Fase 16 — Ukur ulang dan dokumentasi akhir
 
 - [ ] `matriks.py` lengkap + skenario baru di kondisi akhir; tabel sebelum → sesudah di `docs/hasil/`.
-- [ ] web4 dan db4 dibangun dan diuji dengan firewall aktif (belum pernah sejak Fase 12).
+- [ ] web4 dan db4 dibangun dan diuji dengan firewall dan monitoring aktif (belum pernah sejak Fase 12).
 - [ ] Mengubah pengaturan MySQL me-restart node DB bergiliran, bukan ketiganya sekaligus (handler `Restart mysql`).
-- [ ] Sisa Fase 13: dashboard dicoba dengan lebih dari 20 drone, dan suara peringatan tetap tepat waktu di tab yang
-  tersembunyi lebih dari 5 menit.
 - [ ] README, `catatan-analisis.md`, `CLAUDE.md` diperbarui.
 - [ ] Laporan pengembangan (docx) final.
 - [ ] Putuskan video: tetap, rekaman tambahan, atau rekam ulang.

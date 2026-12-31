@@ -26,6 +26,9 @@ Penamaan: `fase<N>-<skenario>.<ext>`, misalnya:
 - `fase13-dashboard.md` — dashboard tanpa internet, beban 1 dan 10 tab, peringatan, tampilan (analisis); gambarnya
   `fase13-*.png`; matriks singkat `fase13-matriks.md` (otomatis dari `tests/matriks.py --only web,db-primary --folder fase13`);
   data mentah `fase13/`
+- `fase14-monitoring.md` — grafik dan log dibandingkan dengan matriks, ctrl mati, biaya RAM (analisis); gambarnya
+  `fase14-1-garis-waktu.png`; matriks singkat `fase14-matriks.md` (otomatis dari `tests/matriks.py --only
+  web,lb-haproxy,db-primary --folder fase14`); data mentah `fase14/` (`ctrl-mati-*.csv` dari `tests/ctrl_mati.sh`)
 - `uji-matriks.md` dan `uji/` — keluaran bawaan `tests/matriks.py` untuk uji coba, tidak ikut git
 - `screenshot/` — tangkapan layar dashboard, stats HAProxy, terminal
 

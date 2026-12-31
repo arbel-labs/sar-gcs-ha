@@ -14,11 +14,12 @@ dibangun ulang dari nol dengan `vagrant up` + satu playbook Ansible. Gabungan ma
 | Web | web1–web3: Apache + PHP + MySQL Router lokal (web4 untuk demo scale-out) |
 | Database | db1–db3: MySQL InnoDB Cluster single-primary (db4 untuk demo scale-out) |
 | Kontrol | ctrl: Ansible + MySQL Shell (AdminAPI) + backup terjadwal |
+| Riwayat | ctrl: grafik keadaan tiap server (Prometheus + Grafana) dan log semua VM; layanan tidak bergantung padanya |
 | Aplikasi | Dashboard GCS (peta tanpa internet, peringatan drone) + API telemetry drone (`app/`), satu token per drone |
 | Keamanan | firewall per peran di semua node, dipasang dengan pembatalan otomatis kalau aturannya salah |
-| Uji | distribusi LB, probe downtime, simulator 3 drone, benchmark `ab`, uji keamanan (`tests/`) |
+| Uji | distribusi LB, probe downtime, simulator 3 drone, benchmark `ab`, uji keamanan dan monitoring (`tests/`) |
 
-**Status:** Fase 1–13 sudah dijalankan di VM dan lulus; semua bukti ada di [`docs/hasil/`](docs/hasil/). Lab bisa
+**Status:** Fase 1–14 sudah dijalankan di VM dan lulus; semua bukti ada di [`docs/hasil/`](docs/hasil/). Lab bisa
 dibangun ulang dari nol dengan satu `site.yml` (±14 menit), dan web4/db4 ditambah/dikeluarkan dengan satu perintah.
 Fase 8 menambah `start.sh`/`stop.sh` (lab menyala dari keadaan apa pun dengan satu perintah dan mati tanpa dipaksa),
 jam seragam lewat chrony (selisih ≤ 2 ms), dan pemeriksaan otomatis (`lint.sh` + CI). Fase 9 mempercepat failover
@@ -28,7 +29,8 @@ terputus, atau kehilangan quorum. Fase 11 menambah backup terjadwal yang bisa di
 yang terhapus tanpa menghentikan layanan. Fase 12 menambah firewall di semua node, HTTPS, token per drone, dan kuota
 kiriman, sehingga satu drone yang membanjiri server tidak mengganggu drone lain. Fase 13 membuat dashboard berguna di
 lapangan: peta tersimpan di server sendiri, ada peringatan kalau drone bermasalah, dan sepuluh dashboard yang terbuka
-membebani database 2,6 kali satu dashboard (sebelumnya 9,4 kali). Pengembangan lanjutan (Fase 14–16: monitoring, demo)
+membebani database 2,6 kali satu dashboard (sebelumnya 9,4 kali). Fase 14 menambah riwayat: grafik yang memperlihatkan VIP
+pindah dan database utama berganti, dan log semua VM yang terbaca urut dari satu tempat. Pengembangan lanjutan (Fase 15–16)
 dikerjakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Hasil utama
@@ -71,8 +73,8 @@ firewall, token, dan HTTPS aktif: 6.336 laporan dibuat, 0 hilang, 0 ganda, dan w
 
 ## Versi yang teruji
 
-Kombinasi yang dipakai saat Fase 1–12 diuji (Desember 2026). Box dikunci di `Vagrantfile` (`BOX_VERSION`);
-paket di VM diambil dari repo Ubuntu 24.04 dan repo resmi MySQL saat provisioning.
+Kombinasi yang dipakai saat Fase 1–14 diuji (Desember 2026). Box dikunci di `Vagrantfile` (`BOX_VERSION`);
+paket di VM diambil dari repo Ubuntu 24.04, repo resmi MySQL, dan repo resmi Grafana saat provisioning.
 
 | Komponen | Versi | Di mana |
 |---|---|---|
@@ -85,6 +87,8 @@ paket di VM diambil dari repo Ubuntu 24.04 dan repo resmi MySQL saat provisionin
 | MySQL Router / Shell | 8.4.10 (repo `mysql-tools`) | web / ctrl |
 | `mysqlbinlog` + klien `mysql` | 8.4.13 (repo `mysql-8.4-lts`) | ctrl (backup dan restore) |
 | chrony / nftables | 4.5 / 1.0.9 | semua VM |
+| Prometheus / Grafana | 2.45.3 (paket Ubuntu) / 12.4 (repo Grafana, dikunci di seri ini) | ctrl |
+| node exporter / rsyslog | 1.7.0 / 8.2312.0 | semua VM |
 
 Router dan Shell 8.4.10 adalah versi terbaru di repo `mysql-tools` saat diuji, sedikit di bawah server
 (8.4.13, seri 8.4 LTS yang sama). Kombinasi ini lulus semua uji; kalau repo merilis Router/Shell yang lebih baru,
@@ -133,6 +137,8 @@ Lalu buka:
   - **Peringatan** menyala kalau baterai drone di bawah 20 %, sinyalnya di bawah -85 dBm, atau 10 detik tidak ada kabar.
     Suaranya bisa dinyalakan dari daftar peringatan. Batasnya diatur di `ansible/roles/app/defaults/main.yml`. Drone yang
     selesai terbang juga tampak hilang, karena drone tidak mengirim tanda mendarat: tekan *Mengerti*
+- Riwayat (Grafana): https://192.168.10.40:3000/d/lab?kiosk — juga lewat tombol grafik di kiri bawah dashboard GCS. Lihat
+  bagian "Riwayat: grafik dan log"
 - Stats HAProxy: http://192.168.10.11:8404/stats dan http://192.168.10.12:8404/stats
 
 Menjalankan per fase (disarankan supaya tiap bagian dipahami): lihat perintah `--tags` di ROADMAP.
@@ -163,7 +169,9 @@ python tests/drone_sim.py --csv docs/hasil/fase4-x.csv   # 3 drone kirim telemet
 ./scripts/ctrl.sh python3 /vagrant/tests/keamanan.py     # port terbuka, token, HTTPS, banjir kiriman (±3 menit)
 python tests/keamanan.py                                 # port yang terlihat dari laptop (±1 menit)
 ./scripts/ctrl.sh python3 /vagrant/tests/beban_dashboard.py   # beban database untuk 1 dan 10 tab dashboard (±2 menit)
-node tests/layar.mjs                                     # dashboard di Edge/Chrome: tanpa internet, satu layar, peringatan (±1,5 menit)
+node tests/layar.mjs                                     # dashboard di Edge/Chrome: tanpa internet, satu layar, peringatan, 100 drone (±2,5 menit)
+./scripts/ctrl.sh python3 /vagrant/tests/monitoring.py   # semua sumber angka, grafik, dan log dari tiap VM (±15 detik)
+./tests/ctrl_mati.sh                                     # ctrl dimatikan selagi drone mengirim (±3 menit), dari Git Bash di laptop
 ```
 
 ## Setelah laptop dimatikan / `vagrant halt`
@@ -215,6 +223,33 @@ Layanan tetap jalan selama pemulihan, dan laporan yang masuk setelah kejadian ti
 - **Letaknya** di ctrl, `/var/backups/gcs` (hanya terbaca root dan user backup). Itu tetap di disk laptop yang sama, jadi
   backup ini tidak melindungi dari laptop yang rusak atau hilang.
 
+## Riwayat: grafik dan log
+
+Dashboard GCS menunjukkan keadaan sekarang. Yang ini menunjukkan apa yang sudah terjadi, dan urutannya.
+
+**Grafik.** https://192.168.10.40:3000/d/lab?kiosk, hanya dari laptop ini, tanpa login. Satu garis waktu untuk semua server: siapa yang
+memegang VIP, web mana yang dipakai, database mana yang utama. Rentang waktunya dipilih di kanan atas. Riwayatnya disimpan 30
+hari, paling besar 500 MB (`ansible/roles/monitoring/defaults/main.yml`). Yang tanpa login tidak bisa mengubah apa pun; untuk
+mencoba kueri sendiri, login sebagai `admin` dengan password `vault_grafana_admin_password` (cara melihat vault: bagian Rahasia).
+
+**Log.** Log semua VM dikumpulkan di ctrl dan dibaca dengan `gcs-log`, urut menurut waktu kejadiannya:
+
+```bash
+./scripts/ctrl.sh gcs-log lb1 lb2 -p keepalived --sejak 10m      # siapa melepas dan mengambil VIP
+./scripts/ctrl.sh gcs-log --sejak 12:30 --sampai 12:35           # semua VM, jam tertentu
+./scripts/ctrl.sh gcs-log -f                                     # terus tampilkan yang baru (Ctrl+C untuk berhenti)
+```
+
+Yang tidak dikirim karena terlalu banyak: catatan tiap permintaan HAProxy, login SSH dan sudo yang wajar, dan langkah Ansible.
+Semuanya tetap ada di VM asalnya. Disimpan 14 hari.
+
+**Kalau ctrl mati,** drone dan dashboard GCS tidak terpengaruh. Grafiknya bolong selama itu, sedangkan log menunggu di tiap VM
+dan menyusul setelah ctrl menyala. Laptop kekurangan RAM? Grafiknya bisa dimatikan sendiri (±270 MB), pencatatannya tetap
+jalan: `./scripts/ctrl.sh sudo systemctl stop grafana-server`; menyala lagi dengan `start`, atau saat ctrl dinyalakan ulang.
+
+**Lab dari sebelum Fase 14:** `vagrant provision ctrl` (dua rahasia baru), `vagrant reload ctrl lb1 lb2` (pembagian RAM baru:
+ctrl 1.280 MB, LB 384 MB; satu per satu kalau lab sedang dipakai), lalu `site.yml`.
+
 ## Keamanan
 
 **HTTPS.** Dashboard, API, dan tombol uji memakai HTTPS dengan sertifikat dari CA milik lab ini (`.lab/tls/`), karena CA
@@ -251,8 +286,8 @@ Token yang hilang atau dicuri: naikkan nomor serinya di `drone_token_seri` (berk
 | lb1, lb2 | 80 dan 443 dari jaringan lab; 8404 dari web, ctrl, dan laptop; antar LB: VRRP dan 10000 |
 | web | 80 dari LB dan ctrl |
 | db | 3306 dari node DB lain, web, dan ctrl |
-| ctrl | 8090 dari laptop; jam (123/udp) dari jaringan lab |
-| semua | ping; SSH hanya dari ctrl |
+| ctrl | 8090 dan 3000 dari laptop; 2514 (log) dari LB, web, dan DB; jam (123/udp) dari jaringan lab |
+| semua | ping; SSH dan 9100 (angka RAM, CPU, disk) hanya dari ctrl |
 
 Daftarnya ada di `ansible/roles/firewall/defaults/main.yml`. Setelah mengubahnya: `site.yml --tags firewall`. Aturan baru
 dipasang satu node demi satu dan harus dibuktikan dulu (Ansible masih bisa masuk, keadaan lab sama seperti sebelumnya).
@@ -267,7 +302,8 @@ daftarkan CA seperti di atas.
 ## Pemeriksaan otomatis (CI)
 
 `scripts/lint.sh` memeriksa YAML, Ansible (syntax-check + ansible-lint), PHP, shell, Python, JavaScript, serta
-config HAProxy/Keepalived dan aturan firewall hasil template. Skrip yang sama dijalankan GitHub Actions di setiap push
+config HAProxy/Keepalived, aturan firewall, dan aturan monitoring hasil template. Aturan monitoring sekalian diuji dengan
+kejadian buatan (`tests/aturan-monitoring.yml`). Skrip yang sama dijalankan GitHub Actions di setiap push
 (`.github/workflows/ci.yml`).
 
 ```bash
@@ -336,11 +372,13 @@ SSH key ctrl ada di `.lab/` yang **tidak ikut git**. Melihat isi vault:
 | `status.yml`: `PERINGATAN: binlog dbX rusak` | rekaman perubahan di node itu tidak utuh lagi, biasanya setelah disk laptop penuh. Datanya sendiri masih benar, dan backup diambil dari node lain. Isi ulang node itu: `db-recover.yml -e db_recover_reclone=dbX -e db_recover_reclone_online=true` (±1 menit, layanan tetap jalan), lalu `backup.yml` supaya peringatannya diperbarui. Kalau node itu sedang PRIMARY, playbook menolak; pindahkan dulu primary-nya |
 | `status.yml`: `PERINGATAN: gcs-backup terakhir kali gagal` | `vagrant ssh ctrl -c "sudo journalctl -u gcs-backup -n 30 --no-pager"`. Biasanya cluster DB belum pulih; setelah `db-recover.yml`, jalankan `backup.yml` |
 | `restore.yml` berhenti dengan `[FATAL] pemutaran binlog dihentikan MySQL` | tabel asli tidak tersentuh. Di antara backup dan kejadian itu ada perintah yang tidak bisa diputar ulang (mis. `ALTER TABLE` yang menyebut `gcs.telemetry`). Pilih GTID yang lebih awal, atau pakai isi backup saja: `-e backup=<nama>` (daftar nama: `./scripts/ctrl.sh sudo ls /var/backups/gcs`) |
-| `site.yml` gagal: `vault_... is undefined` | lab dibuat sebelum rahasia itu ada (Fase 11 atau 12): `vagrant provision ctrl` menambah yang belum ada ke vault |
+| `site.yml` gagal: `vault_... is undefined` | lab dibuat sebelum rahasia itu ada (Fase 11, 12, atau 14): `vagrant provision ctrl` menambah yang belum ada ke vault |
 | Browser: "Koneksi Anda tidak bersifat pribadi" (`ERR_CERT_AUTHORITY_INVALID`) | CA lab belum didaftarkan di Windows, atau sertifikatnya dibuat ulang: lihat bagian Keamanan, lalu tutup semua jendela browser dan buka lagi |
 | API telemetry menjawab 401, 403, atau 429 | token tidak ada, salah, atau kirimannya terlalu banyak: lihat bagian Keamanan |
 | `site.yml` berhenti di "Firewall di ... dibatalkan" | node itu sudah kembali ke aturan lama. Pesannya memuat keadaan lab sebelum dan sesudahnya: bandingkan mana yang berubah, betulkan `roles/firewall/defaults/main.yml`, lalu `site.yml --tags firewall` |
 | `start.sh`: "ada node tanpa firewall" | `site.yml --tags firewall` |
+| Grafana tidak terbuka, atau `status.yml`: "monitoring tidak jalan" | layanan drone tidak terpengaruh. `./scripts/ctrl.sh systemctl status grafana-server prometheus --no-pager`; kalau sengaja dimatikan, `sudo systemctl start` |
+| Grafik kosong di jam tertentu | ctrl atau pengumpul datanya mati saat itu. Kejadiannya masih bisa dibaca dengan `gcs-log` |
 | Task AdminAPI gagal `rc=124` | skrip mysqlsh melewati batas waktu (`innodb_cluster_timeout`), biasanya karena satu server DB macet padahal dua lainnya sehat: `vagrant ssh <db> -c "sudo systemctl restart mysql"` (dimatikan paksa setelah 90 s), lalu `db-recover.yml` |
 | API telemetry menjawab 422 | isi laporan salah (koordinat, baterai, `msg_id`, dll.); pesannya menyebut kolomnya. Mengirim ulang tidak akan membantu |
 | API telemetry menjawab 503 `database sedang tidak bisa dipakai` | pesan asli MySQL sengaja hanya ada di log web server: `./scripts/ctrl.sh ansible webservers -b -a "grep -a 'gcs ' /var/log/apache2/error.log"` |
@@ -359,7 +397,7 @@ app/                   PHP: dashboard (index + assets/), health, whoami, API tel
                        peta offline di assets/peta/ (dibuat scripts/peta.sh)
 tests/                 uji distribusi, probe downtime, simulator drone, benchmark, selisih jam (jam.sh),
                        matriks skenario (matriks.py, lb_mati_listrik.sh), keamanan, dashboard (layar.mjs,
-                       beban_dashboard.py)
+                       beban_dashboard.py), monitoring dan log (monitoring.py, ctrl_mati.sh)
 edge-mesh/             Fase 6: skrip manual mesh fisik (versi VM otomatis: role edge_mesh)
 docs/                  ROADMAP, catatan analisis, topologi, hasil uji
 ```
