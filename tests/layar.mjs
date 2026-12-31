@@ -1,7 +1,7 @@
 /*
  * Uji dashboard di browser sungguhan (Edge atau Chrome tanpa jendela). Jalan di laptop, butuh Node 22 ke atas:
  *
- *   node tests/layar.mjs                  semua bagian (±1,5 menit)
+ *   node tests/layar.mjs                  semua bagian (±2,5 menit)
  *   node tests/layar.mjs muat kontras     bagian tertentu
  *   node tests/layar.mjs muat --foto=DIR  sekalian simpan gambar tiap menu
  *   node tests/layar.mjs luar --kabel     tunggu sampai kabel LAN dicabut atau Wi-Fi dimatikan, baru uji (tanpa blokir)
@@ -11,7 +11,9 @@
  *   kontras     semua tulisan terbaca (perbandingan terang tulisan dan latarnya minimal 4,5 banding 1), kecuali hiasan
  *               dan tombol yang sedang tidak bisa dipakai
  *   peringatan  baterai, sinyal, hilang kontak, tombol Mengerti, dan layanan yang sedang bermasalah
- *   sembunyi    tab yang tersembunyi berhenti bertanya; dengan suara menyala tetap bertanya tiap 10 detik
+ *   sembunyi    tab yang tersembunyi berhenti bertanya; dengan suara menyala tetap bertanya tiap 10 detik dan tetap berbunyi,
+ *               juga setelah browser memperlambat tab itu
+ *   banyak      100 drone sekaligus (batas dari server), 30 di antaranya hilang kontak
  *   jejak       unduhan GPX dan CSV dari kartu drone
  *
  * Hanya membaca: keadaan drone dibuat dengan mengubah jawaban status.php di dalam browser, bukan di database.
@@ -119,6 +121,8 @@ async function sambung() {
   profil = fs.mkdtempSync(path.join(os.tmpdir(), 'layar-'));
   const blokir = `--host-resolver-rules=MAP * ~NOTFOUND, ${LAB.map(h => `EXCLUDE ${h}`).join(', ')}`;
   browser = spawn(PERAMBAN, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profil}`, '--no-first-run',
+    // Tab yang lama tersembunyi diperlambat browser: bawaannya setelah 5 menit, di sini setelah 10 detik (bagian sembunyi).
+    '--enable-features=IntensiveWakeUpThrottling:grace_period_seconds/10',
     ...(kabel ? [] : [blokir]), 'about:blank'], { stdio: 'ignore' });
   const berkas = path.join(profil, 'DevToolsActivePort');
   for (let i = 0; i < 60 && !fs.existsSync(berkas); i++) { await tunggu(250); }
@@ -176,6 +180,18 @@ async function potret(nama) {
   fs.writeFileSync(path.join(foto, `${nama}.png`), Buffer.from(g.data, 'base64'));
 }
 
+/** Yang membuat sebuah menu tidak muat satu layar; semuanya 0 kalau muat. "rapat" hanya keterangan. */
+const MUAT = `(() => {
+  const h = document.documentElement;
+  const tampak = e => e.getClientRects().length > 0;
+  return {
+    tinggi: Math.max(0, h.scrollHeight - innerHeight), lebar: Math.max(0, h.scrollWidth - innerWidth),
+    scroll: [...document.querySelectorAll('.is-scroll')].filter(tampak).length,
+    keluar: [...document.querySelectorAll('.topline *, .rail *')].filter(tampak)
+      .filter(e => { const b = e.getBoundingClientRect(); return b.right > innerWidth + 1 || b.left < -1; }).length,
+    rapat: [...document.querySelectorAll('.is-tight')].filter(tampak).length
+  }; })()`;
+
 // ---------------------------------------------------------------- bagian uji
 const bagian = {
   async luar() {
@@ -218,18 +234,9 @@ const bagian = {
             for (const menu of await nilai(MENU)) {
               await pilih(menu);
               jumlah++;
-              const r = await nilai(`(() => {
-                const h = document.documentElement;
-                const tampak = e => e.getClientRects().length > 0;
-                return {
-                  tinggi: h.scrollHeight - innerHeight, lebar: h.scrollWidth - innerWidth,
-                  scroll: [...document.querySelectorAll('.is-scroll')].filter(tampak).length,
-                  rapat: [...document.querySelectorAll('.is-tight')].filter(tampak).length,
-                  keluar: [...document.querySelectorAll('.topline *, .rail *')].filter(tampak)
-                    .filter(e => { const b = e.getBoundingClientRect(); return b.right > innerWidth + 1 || b.left < -1; }).length
-                }; })()`);
+              const r = await nilai(MUAT);
               rapat += r.rapat ? 1 : 0;
-              if (r.tinggi > 0 || r.lebar > 0 || r.scroll || r.keluar) { lebih.push(`${l}x${t} ${menu} ${mode} ${tema} ${keadaan} ${JSON.stringify(r)}`); }
+              if (r.tinggi || r.lebar || r.scroll || r.keluar) { lebih.push(`${l}x${t} ${menu} ${mode} ${tema} ${keadaan} ${JSON.stringify(r)}`); }
               if (foto && [1536, 390].includes(l)) { await potret(`${l}-${menu}-${mode}-${tema}-${keadaan}`); }
             }
           }
@@ -355,13 +362,76 @@ const bagian = {
     await klik(`document.getElementById('alert')`);
     await klik(`document.querySelector('#pop-acts button')`);
     hasil(await nilai(`document.querySelector('#pop-acts button').textContent`) === 'Matikan suara', 'suara peringatan bisa dinyalakan');
+
+    // Timer berantai di bawah ini pembanding: ia ikut diperlambat browser jadi sekali per menit. Bunyi dicatat saat diputar.
+    await nilai(`(() => {
+      window.detak = []; const f = () => { detak.push(Date.now()); setTimeout(f, 2000); }; f();
+      window.bunyi = []; const s = OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start = function (t) { bunyi.push(Date.now()); return s.call(this, t); }; })()`);
+    let diam = Infinity;   // sejak kapan drone berhenti melapor
+    ubah = d => { d.telemetry.drones = [{ ...contohDrone()[0], contact_s: 0.4 + Math.max(0, Date.now() - diam) / 1000 }]; };
     id = await lain();
     await sampai('document.hidden', 3000);
-    await tunggu(1200);
+    const tersembunyi = Date.now();
+    const melambat = async () => Date.now() - await nilai('detak.at(-1)') > 6000;
+    while (!await melambat() && Date.now() - tersembunyi < 90000) { await tunggu(2000); }
+    hasil(await melambat(), `browser memperlambat tab setelah ±${Math.round((Date.now() - tersembunyi) / 1000)} detik tersembunyi`);
     awal = tanya;
-    await tunggu(21000);
-    hasil([1, 2, 3].includes(tanya - awal), `tersembunyi 21 detik dengan suara menyala: ${tanya - awal} pertanyaan (tiap ±10 detik)`);
+    diam = Date.now();
+    await sampai('bunyi.length', 25000);
+    const lama = Math.round((Date.now() - diam) / 1000);
+    const detak = await nilai(`detak.filter(t => t > ${diam}).length`);
+    hasil(await nilai('bunyi.length') && lama < 23, `sesudah itu drone berhenti melapor: ${lama < 25 ? `berbunyi ${lama} detik kemudian` : 'TIDAK berbunyi'}, ` +
+      `setelah ${tanya - awal} pertanyaan ke server (timer biasa: ${detak} detak, seharusnya ${Math.floor(lama / 2)})`);
     await kembali(id);
+  },
+
+  async banyak() {
+    const N = 100;
+    let hilang = 0;
+    ubah = d => { d.telemetry.drones = Array.from({ length: N }, (_, i) => ({ ...contohDrone()[0], drone_id: `UJI-${i + 1}`,
+      lat: -6.2085 + (i % 10) * 0.0008, lon: 106.8462 + Math.floor(i / 10) * 0.0008, contact_s: i < hilang ? 30 : 0.4 })); };
+    await ukuran(1366, 625);
+    await buka();
+    await pilih('map');
+    await sampai(`document.querySelectorAll('.drone').length === ${N}`);
+    const r = await nilai(`(() => {
+      const kartu = document.querySelectorAll('.drone');
+      kartu[kartu.length - 1].scrollIntoView();
+      const b = kartu[kartu.length - 1].getBoundingClientRect();
+      return { kartu: kartu.length, peta: document.querySelectorAll('#map .drone-pin').length, terjangkau: b.top >= 0 && b.bottom <= innerHeight }; })()`);
+    hasil(r.kartu === N && r.peta === N && r.terjangkau, `${r.kartu} drone di daftar dan ${r.peta} di peta, yang terakhir ${r.terjangkau ? 'bisa' : 'TIDAK bisa'} dicapai`);
+    await potret('banyak-peta');
+
+    await cdp('Performance.enable');
+    const kerja = async () => (await cdp('Performance.getMetrics')).metrics.find(m => m.name === 'TaskDuration').value;
+    let [sibuk, awal] = [await kerja(), tanya];
+    await tunggu(8000);
+    sibuk = (await kerja() - sibuk) * 1000 / (tanya - awal);
+    hasil(sibuk < 300, `browser sibuk ${sibuk.toFixed(0)} ms untuk tiap pembaruan (satu pembaruan per detik)`);
+
+    const lebih = [];
+    for (hilang of [0, 30]) {
+      await sampai(`document.getElementById('alert-n').textContent === '${hilang || ''}'`);
+      for (const [l, t] of [[1366, 625], [360, 620]]) {
+        await ukuran(l, t);
+        for (const mode of ['simple', 'detail']) {
+          await atur(mode, 'gelap');
+          for (const menu of await nilai(MENU)) {
+            await pilih(menu);
+            const m = await nilai(MUAT);
+            if (m.tinggi || m.lebar || m.scroll || m.keluar) { lebih.push(`${l}x${t} ${menu} ${mode} ${hilang} hilang ${JSON.stringify(m)}`); }
+          }
+        }
+      }
+    }
+    hasil(!lebih.length, `semua menu tetap muat satu layar${lebih.length ? `, KECUALI:\n          ${lebih.join('\n          ')}` : ''}`);
+    await pilih('map');
+    await klik(`document.getElementById('alert')`);
+    const p = await nilai(`(() => { const b = document.getElementById('pop').getBoundingClientRect();
+      return { baris: document.querySelectorAll('#pop-list li').length, muat: b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth }; })()`);
+    hasil(p.baris === 30 && p.muat, `30 drone hilang kontak: ${p.baris} peringatan di daftar, ${p.muat ? 'muat' : 'TIDAK muat'} di layar HP`);
+    await potret('banyak-peringatan');
   },
 
   async jejak() {
