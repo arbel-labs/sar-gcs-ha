@@ -1,0 +1,36 @@
+---
+# Urutan handler mengikuti urutan di berkas ini: reload systemd dulu, baru layanannya.
+- name: Reload systemd untuk monitoring
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Restart semua monitoring
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: restarted
+  loop: "{{ monitoring_layanan }}"
+
+- name: Reload prometheus
+  ansible.builtin.systemd:
+    name: prometheus
+    state: reloaded
+
+- name: Restart mysqld exporter
+  ansible.builtin.systemd:
+    name: prometheus-mysqld-exporter
+    state: restarted
+
+- name: Restart blackbox exporter
+  ansible.builtin.systemd:
+    name: prometheus-blackbox-exporter
+    state: restarted
+
+- name: Restart grafana
+  ansible.builtin.systemd:
+    name: grafana-server
+    state: restarted
+
+- name: Restart rsyslog
+  ansible.builtin.systemd:
+    name: rsyslog
+    state: restarted

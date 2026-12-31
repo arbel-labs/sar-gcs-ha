@@ -1,0 +1,12 @@
+---
+- name: Pengumpul angka (Prometheus)
+  ansible.builtin.import_tasks: prometheus.yml
+
+- name: Grafik (Grafana)
+  ansible.builtin.import_tasks: grafana.yml
+
+- name: Jatah RAM dan CPU untuk semua layanan monitoring
+  ansible.builtin.import_tasks: jatah.yml
+
+- name: Log semua VM
+  ansible.builtin.import_tasks: log.yml

@@ -1,0 +1,13 @@
+# Dikelola Ansible (role monitoring) — jangan edit manual.
+# Menerima log dari semua VM (termasuk ctrl sendiri), satu berkas per VM. Dibaca dengan gcs-log.
+module(load="imrelp")
+
+# secpath-replace: nama VM datang dari pengirimnya, jadi tanda "/" di dalamnya tidak boleh menentukan folder.
+template(name="gcs_berkas" type="string" string="/var/log/gcs/%hostname:::secpath-replace%.log")
+template(name="gcs_baris" type="string"
+         string="%timestamp:::date-rfc3339% %hostname% %syslogseverity-text% %programname% %msg:::drop-last-lf%\n")
+
+ruleset(name="gcs_terima") {
+    action(type="omfile" dynaFile="gcs_berkas" template="gcs_baris" fileOwner="syslog" fileGroup="adm" fileCreateMode="0640")
+}
+input(type="imrelp" port="{{ log_port }}" ruleset="gcs_terima")

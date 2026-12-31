@@ -1,0 +1,94 @@
+---
+- name: Install Prometheus dan dua pengumpul datanya
+  ansible.builtin.apt:
+    name: [prometheus, prometheus-mysqld-exporter, prometheus-blackbox-exporter]
+    state: present
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Akun DB yang hanya bisa melihat keadaan cluster
+  ansible.builtin.include_role:
+    name: innodb_cluster
+    tasks_from: akun_monitoring
+    apply:
+      tags: [monitoring]
+
+- name: Login akun DB itu
+  ansible.builtin.template:
+    src: mysqld-exporter.cnf.j2
+    dest: /etc/prometheus/gcs-mysqld-exporter.cnf
+    owner: root
+    group: prometheus
+    mode: "0640"
+  diff: false
+  no_log: "{{ not (debug_secrets | default(false) | bool) }}"
+  notify: Restart mysqld exporter
+
+- name: Cara bertanya ke layanan seperti client biasa
+  ansible.builtin.copy:
+    src: blackbox.yml
+    dest: /etc/prometheus/gcs-blackbox.yml
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart blackbox exporter
+
+# Prometheus, dan dua pengumpul di bawahnya, hanya bisa dihubungi dari ctrl sendiri: yang dibuka ke laptop cukup Grafana.
+- name: Opsi Prometheus
+  ansible.builtin.copy:
+    dest: /etc/default/prometheus
+    content: |
+      # Dikelola Ansible (role monitoring) — jangan edit manual.
+      ARGS="--web.listen-address=127.0.0.1:9090 --storage.tsdb.retention.time={{ monitoring_riwayat_hari }}d
+       --storage.tsdb.retention.size={{ monitoring_riwayat_maks }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart semua monitoring
+
+- name: Opsi pengumpul data MySQL
+  ansible.builtin.copy:
+    dest: /etc/default/prometheus-mysqld-exporter
+    content: |
+      # Dikelola Ansible (role monitoring) — jangan edit manual.
+      # slave_status memakai perintah yang sudah dihapus di MySQL 8.4; yang lain tidak dipakai.
+      ARGS="--web.listen-address=127.0.0.1:9104 --config.my-cnf=/etc/prometheus/gcs-mysqld-exporter.cnf
+       --collect.perf_schema.replication_group_members --collect.perf_schema.replication_group_member_stats
+       --no-collect.slave_status --no-collect.global_variables --no-collect.info_schema.innodb_cmp
+       --no-collect.info_schema.innodb_cmpmem --no-collect.info_schema.query_response_time"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart mysqld exporter
+
+- name: Opsi pengumpul data layanan
+  ansible.builtin.copy:
+    dest: /etc/default/prometheus-blackbox-exporter
+    content: |
+      # Dikelola Ansible (role monitoring) — jangan edit manual.
+      ARGS="--web.listen-address=127.0.0.1:9115 --config.file=/etc/prometheus/gcs-blackbox.yml"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart blackbox exporter
+
+- name: Keadaan lab yang disimpulkan dari angka mentah
+  ansible.builtin.template:
+    src: aturan.yml.j2
+    dest: /etc/prometheus/gcs-aturan.yml
+    owner: root
+    group: root
+    mode: "0644"
+    validate: promtool check rules %s
+  notify: Reload prometheus
+
+- name: Daftar yang dipantau (dari inventory)
+  ansible.builtin.template:
+    src: prometheus.yml.j2
+    dest: /etc/prometheus/prometheus.yml
+    owner: root
+    group: root
+    mode: "0644"
+    validate: promtool check config %s
+  notify: Reload prometheus

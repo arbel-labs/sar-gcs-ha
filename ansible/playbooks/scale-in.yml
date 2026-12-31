@@ -14,8 +14,8 @@
 # Pengaman: node seed (grup db_bootstrap) tidak boleh dikeluarkan, minimal tersisa 2 web dan 3 DB.
 #
 # Yang dibersihkan: anggota cluster (removeInstance), backend HAProxy, daftar node dashboard (config.php di web
-# yang tersisa), daftar node tombol Uji failover (/etc/uji-api.json di ctrl), daftar node DB untuk backup, catatan
-# MySQL Router-nya di cluster, dan izin alamatnya di firewall node lain.
+# yang tersisa), daftar node tombol Uji failover (/etc/uji-api.json di ctrl), daftar node untuk backup dan
+# monitoring, catatan MySQL Router-nya di cluster, dan izin alamatnya di firewall node lain.
 
 - name: Periksa daftar node yang dikeluarkan
   hosts: controller
@@ -95,16 +95,18 @@
       loop_control:
         loop_var: router_node
 
-- name: Perbarui daftar node tombol Uji failover dan backup
+- name: Perbarui daftar node tombol Uji failover, backup, dan monitoring
   hosts: controller
   become: true
   vars:
     scale_in_list: "{{ (remove_nodes | default('')).split(',') | map('trim') | select | list }}"
     uji_api_exclude_nodes: "{{ scale_in_list }}"
     backup_exclude_nodes: "{{ scale_in_list }}"
+    monitoring_exclude_nodes: "{{ scale_in_list }}"
   roles:
     - role: uji_api
     - role: backup
+    - role: monitoring
 
 - name: Siapkan aturan firewall tanpa node yang dikeluarkan
   hosts: all:!mesh

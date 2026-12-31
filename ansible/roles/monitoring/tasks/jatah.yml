@@ -1,0 +1,55 @@
+---
+# Semua layanan monitoring dikumpulkan di satu "slice" systemd: satu jatah RAM bersama, dan giliran CPU paling belakang.
+- name: Jatah bersama
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/monitoring.slice
+    content: |
+      # Dikelola Ansible (role monitoring).
+      # ctrl juga menjalankan Ansible, backup, dan alat uji. Kalau berebut, monitoring yang mengalah.
+      [Unit]
+      Description=Monitoring lab (Prometheus, Grafana, dan pengumpul datanya)
+
+      [Slice]
+      CPUWeight=20
+      IOWeight=20
+      MemoryMax={{ monitoring_ram_maks }}
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd untuk monitoring
+    - Restart semua monitoring
+
+- name: Folder pengaturan tambahan tiap layanan
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}.service.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ monitoring_layanan }}"
+
+- name: Masukkan tiap layanan ke jatah itu
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item }}.service.d/gcs.conf"
+    content: |
+      # Dikelola Ansible (role monitoring).
+      [Service]
+      Slice=monitoring.slice
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ monitoring_layanan }}"
+  notify:
+    - Reload systemd untuk monitoring
+    - Restart semua monitoring
+
+- name: Terapkan perubahan sekarang
+  ansible.builtin.meta: flush_handlers
+
+- name: Monitoring menyala sekarang dan saat boot
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: "{{ monitoring_layanan }}"

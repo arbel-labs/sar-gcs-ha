@@ -1,0 +1,11 @@
+{#- Unit layanan yang ikut dicatat: gabungan semua grup tempat node ini terdaftar. -#}
+{% set unit = namespace(semua=[]) -%}
+{% for grup, daftar in monitoring_node_layanan.items() if inventory_hostname in groups[grup] -%}
+{% set unit.semua = unit.semua + daftar -%}
+{% endfor -%}
+# Dikelola Ansible (role monitoring_node) — jangan edit manual.
+# netdev.address-info mencatat alamat IP yang terpasang di kartu jaringan: dari sinilah terlihat LB mana yang memegang VIP.
+ARGS="--web.listen-address=:{{ node_exporter_port }} --web.disable-exporter-metrics --collector.disable-defaults
+ --collector.cpu --collector.meminfo --collector.filesystem
+ --collector.netdev --collector.netdev.address-info
+ --collector.systemd --collector.systemd.unit-include=({{ unit.semua | join('|') }})[.]service"

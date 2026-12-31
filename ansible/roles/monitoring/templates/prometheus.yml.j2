@@ -1,0 +1,81 @@
+# Dikelola Ansible (role monitoring) — jangan edit manual. Daftar node diambil dari inventory/hosts.ini.
+global:
+  scrape_interval: {{ monitoring_jeda_cepat }}
+  scrape_timeout: 2s
+  evaluation_interval: {{ monitoring_jeda_cepat }}
+
+rule_files: [/etc/prometheus/gcs-aturan.yml]
+
+# Dari tiap sumber hanya disimpan angka yang dipakai grafik (metric_relabel_configs). Selebihnya dibuang, supaya
+# Prometheus muat di VM kecil.
+scrape_configs:
+  # RAM, CPU, disk, dan layanan di tiap VM.
+  - job_name: vm
+    scrape_interval: {{ monitoring_jeda_pelan }}
+    params: {"collect[]": [cpu, meminfo, filesystem, systemd]}
+    static_configs:
+{% for grup, lapisan in {'loadbalancers': 'lb', 'webservers': 'web', 'dbservers': 'db', 'controller': 'ctrl'}.items() %}
+{% for h in groups[grup] | reject('in', monitoring_exclude_nodes) %}
+      - {targets: ["{{ hostvars[h]['ansible_host'] }}:{{ node_exporter_port }}"], labels: {node: {{ h }}, lapisan: {{ lapisan }}}}
+{% endfor %}
+{% endfor %}
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: node_(cpu_seconds_total|memory_(MemTotal|MemAvailable)_bytes|filesystem_(avail|size)_bytes|systemd_unit_state)
+        action: keep
+      - {source_labels: [mountpoint], regex: /.+, action: drop}
+
+  # Alamat IP yang terpasang di tiap LB: yang punya VIP, dialah pemegangnya.
+  - job_name: vip
+    params: {"collect[]": [netdev]}
+    static_configs:
+{% for h in groups['loadbalancers'] %}
+      - {targets: ["{{ hostvars[h]['ansible_host'] }}:{{ node_exporter_port }}"], labels: {node: {{ h }}}}
+{% endfor %}
+    metric_relabel_configs:
+      - {source_labels: [__name__], regex: node_network_address_info, action: keep}
+
+  # Web server menurut tiap LB. "node" = web server yang dinilai, "lb" = yang menilai.
+  - job_name: haproxy
+    params: {scope: [server]}
+    static_configs:
+{% for h in groups['loadbalancers'] %}
+      - {targets: ["{{ hostvars[h]['ansible_host'] }}:{{ hostvars[h]['haproxy_stats_port'] }}"], labels: {lb: {{ h }}}}
+{% endfor %}
+    metric_relabel_configs:
+      - {source_labels: [__name__], regex: haproxy_server_(status|http_responses_total), action: keep}
+      - {source_labels: [proxy], regex: be_web, action: keep}
+      - {source_labels: [server], target_label: node}
+
+  # Anggota cluster menurut tiap node DB. "node" = yang dinilai, "pembaca" = yang menilai. Satu program di ctrl bertanya ke
+  # semua node DB, jadi tidak ada yang perlu dipasang di sana.
+  - job_name: db
+    metrics_path: /probe
+    static_configs:
+{% for h in groups['dbservers'] | reject('in', monitoring_exclude_nodes) %}
+      - {targets: ["{{ hostvars[h]['ansible_host'] }}:3306"], labels: {pembaca: {{ h }}}}
+{% endfor %}
+    relabel_configs:
+      - {source_labels: [__address__], target_label: __param_target}
+      - {source_labels: [__param_target], target_label: instance}
+      - {target_label: __address__, replacement: "127.0.0.1:9104"}
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: mysql_(perf_schema_(replication_group_member_info|transactions_remote_in_applier_queue)|global_status_(queries|threads_connected))
+        action: keep
+{% for h in groups['dbservers'] | reject('in', monitoring_exclude_nodes) %}
+      - {source_labels: [member_host], regex: "{{ hostvars[h]['ansible_host'] }}", target_label: node, replacement: {{ h }}}
+{% endfor %}
+
+  # Layanan dari sudut pandang client: membaca satu laporan lewat VIP, HAProxy, web server, Router, dan database.
+  - job_name: layanan
+    metrics_path: /probe
+    params: {module: [client]}
+    static_configs:
+      - targets: ["https://{{ vip_address }}/api/telemetry.php?limit=1"]
+    relabel_configs:
+      - {source_labels: [__address__], target_label: __param_target}
+      - {target_label: instance, replacement: vip}
+      - {target_label: __address__, replacement: "127.0.0.1:9115"}
+    metric_relabel_configs:
+      - {source_labels: [__name__], regex: probe_(success|duration_seconds|http_status_code), action: keep}

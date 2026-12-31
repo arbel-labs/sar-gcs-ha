@@ -1,0 +1,50 @@
+# Dikelola Ansible (role monitoring) — jangan edit manual. Yang tidak ditulis di sini memakai bawaan Grafana.
+[server]
+protocol = https
+http_addr = {{ ansible_host }}
+http_port = {{ grafana_port }}
+root_url = https://{{ ansible_host }}:{{ grafana_port }}/
+cert_file = {{ monitoring_sertifikat }}
+cert_key = {{ monitoring_sertifikat }}
+
+# Melihat grafik tidak perlu login. Port ini hanya dibuka untuk laptop (role firewall), dan yang tanpa login tidak bisa
+# mengubah apa pun. Login admin hanya untuk mencoba-coba kueri sendiri.
+[auth.anonymous]
+enabled = true
+org_role = Viewer
+
+[security]
+admin_user = admin
+admin_password = {{ grafana_admin_password }}
+disable_gravatar = true
+
+[users]
+default_theme = dark
+
+[dashboards]
+default_home_dashboard_path = /etc/grafana/gcs/lab.json
+min_refresh_interval = 2s
+
+# Lab harus jalan tanpa internet: tidak ada yang diunduh atau dilaporkan ke luar.
+[analytics]
+reporting_enabled = false
+check_for_updates = false
+check_for_plugin_updates = false
+feedback_links_enabled = false
+[news]
+news_feed_enabled = false
+[plugins]
+preinstall_disabled = true
+plugin_admin_enabled = false
+[snapshots]
+external_enabled = false
+
+# Fitur yang tidak dipakai, dimatikan supaya hemat RAM. Peringatan drone ada di dashboard GCS, bukan di sini.
+[unified_alerting]
+enabled = false
+[live]
+max_connections = 0
+
+[log]
+mode = console
+level = warn

@@ -1,0 +1,81 @@
+---
+- name: Folder keyring apt
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Kunci GPG repo Grafana
+  ansible.builtin.get_url:
+    url: https://apt.grafana.com/gpg.key
+    dest: /etc/apt/keyrings/grafana.asc
+    mode: "0644"
+
+- name: Daftarkan repo APT Grafana
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/grafana.list
+    content: |
+      # Dikelola Ansible (role monitoring)
+      deb [signed-by=/etc/apt/keyrings/grafana.asc] https://apt.grafana.com stable main
+    owner: root
+    group: root
+    mode: "0644"
+  register: monitoring_repo_grafana
+
+# Task biasa, bukan handler: daftar paketnya dibutuhkan task tepat di bawah ini.
+- name: Update cache apt setelah repo Grafana ditambahkan  # noqa: no-handler
+  ansible.builtin.apt:
+    update_cache: true
+  when: monitoring_repo_grafana is changed
+
+- name: Install Grafana
+  ansible.builtin.apt:
+    name: "grafana={{ monitoring_grafana_versi }}"
+    state: present
+
+- name: Sertifikat HTTPS (dibuat role tls)
+  ansible.builtin.copy:
+    src: "{{ tls_dir }}/ctrl.pem"
+    dest: "{{ monitoring_sertifikat }}"
+    owner: root
+    group: grafana
+    mode: "0640"
+  diff: false
+  notify: Restart grafana
+
+# Berisi password admin, jadi hanya terbaca layanannya dan tidak ditampilkan.
+- name: Pengaturan Grafana
+  ansible.builtin.template:
+    src: grafana.ini.j2
+    dest: /etc/grafana/grafana.ini
+    owner: root
+    group: grafana
+    mode: "0640"
+  diff: false
+  no_log: "{{ not (debug_secrets | default(false) | bool) }}"
+  notify: Restart grafana
+
+# Folder plugin sengaja kosong: tanpa folder itu Grafana mencatat galat tiap kali menyala.
+- name: Folder dashboard dan plugin
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [/etc/grafana/gcs, /var/lib/grafana/plugins]
+
+- name: Sumber data dan dashboard
+  ansible.builtin.copy:
+    src: "{{ item.dari }}"
+    dest: "{{ item.ke }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - {dari: grafana-sumber.yml, ke: /etc/grafana/provisioning/datasources/gcs.yml}
+    - {dari: grafana-dashboard.yml, ke: /etc/grafana/provisioning/dashboards/gcs.yml}
+    - {dari: lab.json, ke: /etc/grafana/gcs/lab.json}
+  loop_control:
+    label: "{{ item.dari }}"
+  notify: Restart grafana

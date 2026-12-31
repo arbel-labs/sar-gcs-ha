@@ -67,3 +67,14 @@ drone_simulasi: [ELANG-1, ELANG-2, ELANG-3]
 # Laptop Windows (host VirtualBox) di jaringan lab: satu-satunya alamat luar yang boleh menekan tombol uji.
 lab_host_ip: 192.168.10.1
 uji_api_port: 8090
+
+# --- Monitoring dan log terpusat (role monitoring_node di semua VM, monitoring di ctrl) ---
+# Port untuk angka RAM/CPU/disk di tiap VM, log yang dikirim ke ctrl, dan Grafana. Dibaca juga oleh role firewall.
+node_exporter_port: 9100
+log_port: 2514
+grafana_port: 3000
+# Akun DB yang hanya bisa membaca keadaan cluster (dibuat role innodb_cluster dari ctrl).
+monitoring_db_user: gcspantau
+monitoring_db_password: "{{ vault_monitoring_db_password }}"
+# Melihat grafik tidak perlu login; akun admin hanya untuk mencoba kueri sendiri.
+grafana_admin_password: "{{ vault_grafana_admin_password }}"

@@ -12,6 +12,7 @@
 #   uji         → layanan tombol "Uji failover" di dashboard (di ctrl)
 #   token       → token drone uji di .lab/token-drone.json (Fase 12)
 #   backup      → backup terjadwal, restore, dan umur data (di ctrl, Fase 11)
+#   monitoring  → pengukur + pengirim log di semua VM, Prometheus + Grafana + log terpusat di ctrl (Fase 14)
 #
 # Contoh dari Windows:  ./scripts/ctrl.sh ansible-playbook playbooks/site.yml --tags common,web,haproxy
 
@@ -134,3 +135,17 @@
   roles:
     - role: backup
       tags: [backup]
+
+- name: Pengukur dan pengirim log di semua VM
+  hosts: all:!mesh
+  become: true
+  roles:
+    - role: monitoring_node
+      tags: [monitoring]
+
+- name: Monitoring dan log terpusat (di ctrl)
+  hosts: controller
+  become: true
+  roles:
+    - role: monitoring
+      tags: [monitoring]

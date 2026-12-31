@@ -1,0 +1,24 @@
+---
+# Monitoring di ctrl: Prometheus (mengumpulkan dan menyimpan angka), Grafana (grafiknya), dan log dari semua VM.
+# Yang dipantau tidak bergantung padanya: ctrl boleh mati, layanan drone tetap jalan.
+
+# Grafana dikunci di satu seri, sama seperti MySQL. Versi 13 dua kali lebih besar unduhannya.
+monitoring_grafana_versi: "12.4.*"
+
+# Riwayat angka: paling lama sekian hari, dan paling besar sekian. Yang tercapai duluan yang berlaku.
+monitoring_riwayat_hari: 30
+monitoring_riwayat_maks: 500MB
+monitoring_log_hari: 14
+
+# Jatah RAM semua program monitoring bersama-sama. ctrl juga menjalankan Ansible, backup, dan alat uji: kalau RAM kurang,
+# yang dikorbankan monitoringnya.
+monitoring_ram_maks: 800M
+
+# Seberapa sering angka diambil. Yang cepat berubah (VIP, HAProxy, database, layanan) dan yang pelan (RAM, CPU, disk).
+monitoring_jeda_cepat: 2s
+monitoring_jeda_pelan: 10s
+
+monitoring_sertifikat: /etc/grafana/ctrl.pem
+
+# Node yang sedang dikeluarkan (diisi scale-in.yml), supaya tidak digambar sebagai server mati.
+monitoring_exclude_nodes: []

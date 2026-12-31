@@ -93,3 +93,6 @@ listen stats
     stats uri /stats
     stats refresh 5s
     stats show-node
+    # Angka yang sama untuk Prometheus di ctrl, yang bertanya tiap 2 detik; karena itu tidak dicatat ke log.
+    http-request set-log-level silent if { path /metrics }
+    http-request use-service prometheus-exporter if { path /metrics }

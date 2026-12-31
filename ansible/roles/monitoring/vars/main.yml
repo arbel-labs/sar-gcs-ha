@@ -1,0 +1,3 @@
+---
+# Semua layanan monitoring di ctrl, untuk dinyalakan, dibatasi, dan diperiksa bersama-sama.
+monitoring_layanan: [prometheus, prometheus-mysqld-exporter, prometheus-blackbox-exporter, grafana-server]

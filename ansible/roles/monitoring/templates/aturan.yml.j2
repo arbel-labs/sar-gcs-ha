@@ -1,0 +1,39 @@
+# Dikelola Ansible (role monitoring) — jangan edit manual.
+# Angka mentah diringkas jadi satu angka per server, supaya grafik dan tests/monitoring.py membaca hal yang sama.
+groups:
+  - name: gcs
+    rules:
+      # 1 = memegang VIP, 0 = siaga, -1 = VM-nya tidak menjawab
+      - record: gcs:vip
+        expr: >-
+          sum by (node) (node_network_address_info{job="vip", address="{{ vip_address }}"})
+          or sum by (node) (up{job="vip"} - 1)
+
+      # 1 = dipakai, 0 = tidak dipakai. Kalau dua LB berbeda pendapat, yang dipercaya yang menilai mati.
+      - record: gcs:web
+        expr: min by (node) (haproxy_server_status{state="UP"})
+
+      # Pendapat node DB yang masih melihat lebih dari separuh anggota grup. Node yang terputus sendirian tetap mengaku
+      # sebagai database utama, padahal sudah tidak bisa menulis; pendapatnya tidak dipakai.
+      - record: gcs:db_mayoritas
+        expr: >-
+          mysql_perf_schema_replication_group_member_info
+          and on (pembaca) (
+            count by (pembaca) (mysql_perf_schema_replication_group_member_info{member_state="ONLINE"}) * 2
+            > count by (pembaca) (mysql_perf_schema_replication_group_member_info))
+
+      # 2 = database utama, 1 = cadangan, 0 = sedang bergabung atau terputus, -1 = mati atau di luar grup. Tanpa nilai sama
+      # sekali kalau program pengumpul datanya di ctrl yang tidak menjawab: tidak tahu bukan berarti mati.
+      - record: gcs:db
+        expr: >-
+          max by (node) (gcs:db_mayoritas{member_state="ONLINE", member_role="PRIMARY"}) * 2
+          or max by (node) (gcs:db_mayoritas{member_state="ONLINE"})
+          or max by (node) (gcs:db_mayoritas) * 0
+          or (max by (node) (label_replace(up{job="db"}, "node", "$1", "pembaca", "(.+)")) * 0 - 1
+              and on () max(up{job="db"}) == 1)
+
+      # Untuk menghitung perpindahan: tiap perpindahan mengubah dua server sekaligus, yang melepas dan yang mengambil.
+      - record: gcs:vip_pegang
+        expr: gcs:vip == bool 1
+      - record: gcs:db_utama
+        expr: gcs:db == bool 2

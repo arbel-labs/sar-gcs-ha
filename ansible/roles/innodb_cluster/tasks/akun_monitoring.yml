@@ -1,0 +1,14 @@
+---
+# Dipanggil role monitoring.
+- name: Akun DB untuk monitoring
+  ansible.builtin.command:
+    argv: [timeout, "{{ innodb_cluster_timeout }}", mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/akun_monitoring.js"]
+  environment: "{{ innodb_cluster_env | combine({'JL_MONITORING_USER': monitoring_db_user, 'JL_MONITORING_HOST': ansible_host,
+                                                'JL_MONITORING_PASSWORD': monitoring_db_password}) }}"
+  register: ic_akun_monitoring
+  changed_when: "'[CHANGED]' in ic_akun_monitoring.stdout"
+  failed_when: ic_akun_monitoring.rc != 0 or '[FATAL]' in ic_akun_monitoring.stdout
+
+- name: Hasil akun DB monitoring
+  ansible.builtin.debug:
+    msg: "{{ ic_akun_monitoring.stdout_lines | select('match', '^\\[') | list }}"

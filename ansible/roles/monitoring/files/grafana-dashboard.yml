@@ -1,0 +1,8 @@
+# Dikelola Ansible (role monitoring) — jangan edit manual.
+apiVersion: 1
+providers:
+  - name: gcs
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/gcs

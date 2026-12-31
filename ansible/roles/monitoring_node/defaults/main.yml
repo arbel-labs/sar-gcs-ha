@@ -1,0 +1,20 @@
+---
+# Dipasang di semua VM: pengukur keadaan VM (node exporter), dan pengirim log ke ctrl (rsyslog). Yang mengumpulkan dan
+# menampilkannya: role monitoring di ctrl.
+
+# Layanan yang keadaannya ikut dicatat, per grup inventory. Dengan ini sebab (HAProxy mati) dan akibatnya (VIP pindah)
+# terlihat di grafik yang sama.
+monitoring_node_layanan:
+  loadbalancers: [haproxy, keepalived]
+  webservers: [apache2, mysqlrouter]
+  dbservers: [mysql]
+  controller: [uji-api]
+
+# Log yang ditulis programnya sendiri ke berkas, jadi tidak lewat syslog. Berkas yang belum ada tidak apa-apa.
+monitoring_node_berkas_log:
+  webservers: {apache2: /var/log/apache2/error.log}
+  dbservers: {mysqld: /var/log/mysql/error.log}
+
+# Tempat log menunggu di tiap VM selama ctrl tidak bisa dihubungi. Kalau penuh, log berikutnya tidak ikut dikirim; yang di
+# VM itu sendiri tetap ditulis.
+monitoring_node_antrean_maks: 50m

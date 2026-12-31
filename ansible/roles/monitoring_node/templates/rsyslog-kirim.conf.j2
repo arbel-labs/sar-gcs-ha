@@ -1,0 +1,44 @@
+# Dikelola Ansible (role monitoring_node) — jangan edit manual.
+# Salinan log dikirim ke ctrl. Log di VM ini sendiri tetap ditulis seperti biasa.
+#
+# Angka 10 di nama berkas ini disengaja: 49-haproxy.conf menghentikan pemrosesan log HAProxy, jadi salinannya harus
+# diambil sebelum itu.
+module(load="omrelp")
+{% set berkas = namespace(semua={}) %}
+{% for grup, daftar in monitoring_node_berkas_log.items() if inventory_hostname in groups[grup] %}
+{% set berkas.semua = berkas.semua | combine(daftar) %}
+{% endfor %}
+{% if berkas.semua %}
+module(load="imfile")
+{% for nama, jalur in berkas.semua.items() %}
+input(type="imfile" File="{{ jalur }}" Tag="{{ nama }}:" Facility="local6" Severity="notice" freshStartTail="on")
+{% endfor %}
+{% endif %}
+
+template(name="gcs_kirim" type="string"
+         string="<%PRI%>1 %TIMESTAMP:::date-rfc3339% %HOSTNAME% %APP-NAME% %PROCID% - - %msg%")
+
+# Yang tidak dikirim, karena jumlahnya menenggelamkan kejadian yang dicari:
+#   - catatan tiap permintaan di HAProxy (local0); kejadiannya sendiri, mis. web2 DOWN, ada di local1
+#   - catatan masuk dan sudo yang wajar: Ansible dan alat uji masuk lewat SSH terus-menerus
+#   - catatan tiap langkah Ansible
+#   - keluhan pengirim ini sendiri selama ctrl tidak bisa dihubungi
+if not (   $syslogfacility-text == "local0"
+        or ($syslogfacility-text startswith "auth" and $syslogseverity > 4)
+        or $programname == "CRON"
+        or $programname startswith "ansible"
+        or $programname startswith "python3"
+        or ($programname == "rsyslogd" and $msg contains "relp")
+        or ($programname == "systemd" and ($procid != "1" or re_match($msg, "session-|user@|user-")))
+       ) then {
+    # Selama ctrl mati, log menunggu di sini (di memori, lalu di disk) dan dikirim setelah ctrl menyala lagi. Karena
+    # tiap baris dikonfirmasi, yang sedang di jalan saat ctrl mati tidak hilang; paling-paling terkirim dua kali.
+    # timeoutEnqueue 0: kalau tempat menunggunya penuh, log baru langsung dilepas. Bawaannya rsyslog menahan tiap baris
+    # 2 detik dulu, dan log setempat ikut tertahan.
+    # timeout juga berarti lama VM ini menunggu saat dimatikan kalau ctrl tidak menjawab. ctrl sendiri selalu menunggu
+    # selama itu, karena penerimanya berhenti lebih dulu. Jangan panjang: Vagrant mematikan paksa VM setelah 60 detik.
+    action(type="omrelp" target="{{ hostvars[groups['controller'][0]]['ansible_host'] }}" port="{{ log_port }}" template="gcs_kirim"
+           timeout="10" action.resumeRetryCount="-1" action.resumeInterval="5" action.resumeIntervalMax="30"
+           queue.type="LinkedList" queue.size="5000" queue.filename="gcs_kirim" queue.saveOnShutdown="on"
+           queue.maxDiskSpace="{{ monitoring_node_antrean_maks }}" queue.timeoutEnqueue="0")
+}

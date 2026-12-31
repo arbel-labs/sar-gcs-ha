@@ -4,6 +4,7 @@
 #   - status tiap server backend di HAProxy (UP/DOWN)
 #   - status InnoDB Cluster + hitungan quorum
 #   - backup terakhir
+#   - monitoring: berapa sumber yang terbaca, dan alamat grafiknya
 #   - firewall aktif di tiap node
 #
 #   ./scripts/ctrl.sh ansible-playbook playbooks/status.yml
@@ -53,6 +54,15 @@
     - name: Ambil status backup
       ansible.builtin.include_role:
         name: backup
+        tasks_from: status
+
+- name: Status monitoring
+  hosts: controller
+  gather_facts: false
+  tasks:
+    - name: Ambil status monitoring
+      ansible.builtin.include_role:
+        name: monitoring
         tasks_from: status
 
 - name: Status firewall

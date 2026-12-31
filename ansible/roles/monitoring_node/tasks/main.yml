@@ -1,0 +1,56 @@
+---
+- name: Install pengukur VM dan pengirim log
+  ansible.builtin.apt:
+    # rsyslog-relp: pengiriman log yang tiap barisnya dikonfirmasi penerima, seperti surat tercatat.
+    name: [prometheus-node-exporter, rsyslog-relp]
+    state: present
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 3600
+
+# Bawaannya mengumpulkan ±1.000 angka per VM. Yang dinyalakan hanya yang dipakai dashboard Grafana.
+- name: Atur apa yang diukur
+  ansible.builtin.template:
+    src: node-exporter.j2
+    dest: /etc/default/prometheus-node-exporter
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart node exporter
+
+# Berkas log dirotasi tiap hari: yang lama diganti nama, lalu dibuat yang baru. Tanpa izin melihat isi folder-folder ini,
+# rsyslog kadang tidak tahu berkas barunya sudah ada, dan sejak itu lognya tidak terkirim.
+- name: Izin AppArmor untuk mengikuti berkas log yang dirotasi
+  ansible.builtin.copy:
+    dest: /etc/apparmor.d/rsyslog.d/gcs
+    content: |
+      # Dikelola Ansible (role monitoring_node).
+      / r,
+      /var/ r,
+      /var/log/ r,
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart rsyslog
+
+- name: Kirim salinan log ke ctrl
+  ansible.builtin.template:
+    src: rsyslog-kirim.conf.j2
+    dest: /etc/rsyslog.d/10-gcs-kirim.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart rsyslog
+
+# Bukan lewat `validate` di atas: AppArmor hanya membolehkan rsyslogd membaca pengaturan di /etc/rsyslog.d. Kalau isinya
+# salah, playbook berhenti di sini, dan rsyslog yang sedang jalan tetap memakai pengaturan lama.
+- name: Pengaturan log dipahami rsyslog
+  ansible.builtin.command: rsyslogd -N1
+  changed_when: false
+
+- name: Pengukur dan pengirim log menyala sekarang dan saat boot
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [prometheus-node-exporter, rsyslog]

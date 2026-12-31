@@ -1,0 +1,21 @@
+---
+# Dipanggil playbooks/status.yml. Hanya keterangan: monitoring yang mati tidak membuat lab dianggap sakit.
+- name: Sumber angka yang terbaca Prometheus
+  ansible.builtin.shell: >-
+    set -o pipefail;
+    curl -fsS --max-time 5 --data-urlencode 'query=count(up) - (count(up == 0) or vector(0))'
+    http://127.0.0.1:9090/api/v1/query | jq -er '.data.result[0].value[1]' &&
+    curl -fsS --max-time 5 --data-urlencode 'query=count(up)'
+    http://127.0.0.1:9090/api/v1/query | jq -er '.data.result[0].value[1]'
+  args:
+    executable: /bin/bash
+  register: monitoring_sumber
+  changed_when: false
+  failed_when: false
+
+- name: Status monitoring
+  ansible.builtin.debug:
+    msg: >-
+      [STATUS] {{ 'monitoring: ' ~ monitoring_sumber.stdout_lines | join(' dari ') ~ ' sumber terbaca; grafik di https://'
+                  ~ ansible_host ~ ':' ~ grafana_port ~ '/d/lab?kiosk'
+                  if monitoring_sumber.rc == 0 else 'monitoring tidak jalan (layanan drone tidak terpengaruh)' }}

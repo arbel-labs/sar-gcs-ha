@@ -1,0 +1,53 @@
+---
+- name: Folder log semua VM
+  ansible.builtin.file:
+    path: /var/log/gcs
+    state: directory
+    owner: syslog
+    group: adm
+    mode: "0750"
+
+- name: Terima log dari semua VM
+  ansible.builtin.template:
+    src: rsyslog-terima.conf.j2
+    dest: /etc/rsyslog.d/05-gcs-terima.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart rsyslog
+
+# Bukan lewat `validate` di atas: AppArmor hanya membolehkan rsyslogd membaca pengaturan di /etc/rsyslog.d. Kalau isinya
+# salah, playbook berhenti di sini, dan rsyslog yang sedang jalan tetap memakai pengaturan lama.
+- name: Pengaturan log dipahami rsyslog
+  ansible.builtin.command: rsyslogd -N1
+  changed_when: false
+
+- name: Buang log yang sudah tua (monitoring_log_hari)
+  ansible.builtin.copy:
+    dest: /etc/logrotate.d/gcs-log
+    content: |
+      # Dikelola Ansible (role monitoring).
+      /var/log/gcs/*.log {
+          su syslog adm
+          daily
+          rotate {{ monitoring_log_hari }}
+          missingok
+          notifempty
+          compress
+          delaycompress
+          sharedscripts
+          postrotate
+              /usr/lib/rsyslog/rsyslog-rotate
+          endscript
+      }
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Program gcs-log
+  ansible.builtin.copy:
+    src: gcs_log.py
+    dest: /usr/local/bin/gcs-log
+    owner: root
+    group: root
+    mode: "0755"

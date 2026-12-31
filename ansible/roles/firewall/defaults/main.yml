@@ -4,19 +4,22 @@
 # Aturan per grup inventory. `dari`: nama grup, `lab` (semua alamat di jaringan lab), atau `laptop`.
 # Layanan baru yang harus bisa dihubungi node lain: tambahkan di sini, lalu di daftar harapan tests/keamanan.py.
 firewall_aturan:
+  all:
+    - {port: ["{{ node_exporter_port }}"], dari: [controller], untuk: "angka RAM, CPU, disk, dan alamat IP untuk Prometheus"}
   loadbalancers:
     - {port: [80, 443], dari: [lab], untuk: dashboard dan laporan drone}
     - {port: ["{{ hostvars[groups['loadbalancers'][0]].haproxy_stats_port }}"], dari: [webservers, controller, laptop],
-       untuk: "status HAProxy, dibaca juga oleh dashboard"}
+       untuk: "status HAProxy, dibaca juga oleh dashboard dan Prometheus"}
     - {port: ["{{ hostvars[groups['loadbalancers'][0]].haproxy_peer_port }}"], dari: [loadbalancers],
        untuk: hitungan kuota antar LB}
     - {protokol: 112, dari: [loadbalancers], untuk: "VRRP, tanda hidup antar Keepalived"}
   webservers:
     - {port: [80], dari: [loadbalancers, controller], untuk: hanya lewat LB; ctrl untuk benchmark}
   dbservers:
-    - {port: [3306], dari: [dbservers, webservers, controller], untuk: "antar node cluster, MySQL Router, AdminAPI, dan backup"}
+    - {port: [3306], dari: [dbservers, webservers, controller], untuk: "antar node cluster, MySQL Router, AdminAPI, backup, dan Prometheus"}
   controller:
-    - {port: ["{{ uji_api_port }}"], dari: [laptop], untuk: tombol di dashboard}
+    - {port: ["{{ uji_api_port }}", "{{ grafana_port }}"], dari: [laptop], untuk: tombol di dashboard dan Grafana}
+    - {port: ["{{ log_port }}"], dari: [loadbalancers, webservers, dbservers], untuk: log dari semua VM}
     - {protokol: udp, port: [123], dari: [lab], untuk: jam (NTP) untuk node lain}
 
 # Pengelolaan lewat Ansible: SSH dari ctrl ke semua node lain.

@@ -1,0 +1,6 @@
+# Dikelola Ansible (role monitoring).
+[client]
+user={{ monitoring_db_user }}
+password={{ monitoring_db_password }}
+# Sambungannya terenkripsi. Sertifikat node DB dibuat MySQL sendiri, jadi tidak bisa dicocokkan dengan CA lab.
+tls=skip-verify

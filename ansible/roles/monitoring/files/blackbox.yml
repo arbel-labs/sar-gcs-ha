@@ -1,0 +1,10 @@
+# Dikelola Ansible (role monitoring) — jangan edit manual.
+# Bertanya ke layanan seperti client biasa: lewat VIP dan HTTPS, dengan sertifikat yang diperiksa terhadap CA lab.
+modules:
+  client:
+    prober: http
+    timeout: 2s
+    http:
+      preferred_ip_protocol: ip4
+      follow_redirects: false
+      fail_if_not_ssl: true
