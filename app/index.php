@@ -57,7 +57,7 @@ $area = is_file($areaFile) ? json_encode(json_decode((string) file_get_contents(
       <button type="button" class="rail__btn rail__btn--server" data-view="server" aria-label="Status server" title="Status server"><span data-icon="servers"></span><span class="rail__label">Server</span></button>
       <button type="button" class="rail__btn" data-view="guide" aria-label="Panduan" title="Panduan &amp; uji failover"><span data-icon="book"></span><span class="rail__label">Panduan</span></button>
     </div>
-    <a class="rail__btn rail__btn--bottom" id="rail-stats" href="#" target="_blank" rel="noopener" aria-label="Detail teknis HAProxy" title="Detail teknis HAProxy"><span data-icon="external"></span></a>
+    <a class="rail__btn rail__btn--bottom" id="rail-history" href="#" target="_blank" rel="noopener" aria-label="Riwayat (Grafana)" title="Riwayat (Grafana)"><span data-icon="chart"></span></a>
   </nav>
 
   <!-- ============================================================ panel utama -->

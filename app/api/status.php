@@ -349,6 +349,7 @@ echo json_encode([
     'data_ms' => $lab['data_ms'],
     'vip' => $cfg['vip'] ?? null,
     'uji_api' => $cfg['uji_api'] ?? null,
+    'riwayat' => $cfg['riwayat'] ?? null,
     'peringatan' => $cfg['peringatan'] ?? null,
     'served_by' => (string) gethostname(),
     'via_lb' => $viaLb,

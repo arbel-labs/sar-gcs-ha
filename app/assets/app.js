@@ -33,7 +33,7 @@
     bell: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8a2.5 2.5 0 0 0 2.4 2zm7-6V11a7 7 0 0 0-5.5-6.8V3.5a1.5 1.5 0 0 0-3 0v.7A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg>',
     book: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 6.3C10.3 5 7.9 4.5 5 4.5c-.9 0-1.8.1-2.5.2V19c.7-.1 1.6-.2 2.5-.2 2.9 0 5.3.6 7 1.9 1.7-1.3 4.1-1.9 7-1.9.9 0 1.8.1 2.5.2V4.7c-.7-.1-1.6-.2-2.5-.2-2.9 0-5.3.5-7 1.8z"/></svg>',
     servers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3.5" y="3.5" width="17" height="5" rx="1.6"/><rect x="3.5" y="9.5" width="17" height="5" rx="1.6"/><rect x="3.5" y="15.5" width="17" height="5" rx="1.6"/><path d="M7 6h.01M7 12h.01M7 18h.01"/></svg>',
-    external: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+    chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v14a2 2 0 0 0 2 2h14"/><path d="m8 14.5 3.5-4.5 3 2.8L19 7"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>',
     play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.8v14.4a1 1 0 0 0 1.5.9l11.3-7.2a1 1 0 0 0 0-1.8L8.5 3.9A1 1 0 0 0 7 4.8z"/></svg>',
     stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
@@ -1583,8 +1583,7 @@
       a.rel = 'noopener';
       box.appendChild(a);
     });
-    var holder = data.lbs.filter(function (lb) { return lb.vip; })[0] || data.lbs[0];
-    $('rail-stats').href = 'http://' + holder.ip + ':' + holder.stats_port + '/stats';
+    if (data.riwayat) { $('rail-history').href = data.riwayat; }
   }
 
   /**

@@ -26,6 +26,8 @@ return [
     'vip' => '{{ vip_address }}',
     // Layanan tombol "Uji failover" di ctrl (role uji_api). Browser memanggilnya langsung, bukan lewat VIP.
     'uji_api' => 'https://{{ hostvars[groups['controller'][0]]['ansible_host'] }}:{{ uji_api_port }}',
+    // Grafik riwayat di ctrl (role monitoring), dibuka di tab baru.
+    'riwayat' => 'https://{{ hostvars[groups['controller'][0]]['ansible_host'] }}:{{ grafana_port }}/d/lab?kiosk',
     'lbs' => [
 {% for host in groups['loadbalancers'] %}
         ['name' => '{{ host }}', 'ip' => '{{ hostvars[host]['ansible_host'] }}', 'stats_port' => {{ hostvars[host]['haproxy_stats_port'] }}],
