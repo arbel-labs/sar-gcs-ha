@@ -157,6 +157,9 @@ Yang kedua dan ketiga ikut diuji otomatis di `lint.sh` dan CI (`tests/aturan-mon
   detik dan garis waktunya bisa terputus beberapa detik. Itu kesibukan pengukurnya, bukan layanannya.
 - **Kalau mayoritas database hilang, ketiganya tergambar mati**, walaupun prosesnya masih hidup. Artinya sama bagi client: tidak
   ada yang bisa ditulisi.
+- **RAM laptop 16 GB pas-pasan.** Selama pengujian fase ini memori laptop sempat habis (9 VM memakai ±7,3 GB, ditambah VS Code dan
+  Chrome, selagi `site.yml` berjalan): Chrome dan tampilan Windows crash, VM-nya tidak. Monitoring hanya memantau VM, jadi kejadian
+  ini tidak terlihat di grafiknya. Tutup aplikasi besar sebelum menyalakan lab.
 - **Tidak ada pemberitahuan otomatis.** Grafik harus dibuka; tidak ada pesan yang dikirim kalau server mati.
 - **Uji tab tersembunyi memakai pengaturan browser** yang memulai perlambatan setelah 10 detik, bukan 5 menit. Cara
   memperlambatnya sama.

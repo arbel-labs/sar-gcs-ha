@@ -357,6 +357,9 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - Variabel milik grup lain (mis. `haproxy_stats_port`) tidak dikenal di ctrl: ambil lewat `hostvars[h]['...']`.
 - RAM VM inti berjumlah 6.656 MB dan sengaja tidak ditambah di Fase 14: ctrl 1.280, LB 384 (dulu 1.024 dan 512). Tiga layanan
   bawaan Ubuntu yang tidak dipakai (multipathd, ModemManager, udisks2) dimatikan di role common, ±50 MB per VM.
+- Memori laptop bisa habis dengan 9 VM + VS Code + Chrome (terjadi 31 Des 2026 saat `site.yml`: Chrome dan dwm crash; Event 2004
+  di log System). Cek memori virtual yang bebas (`FreeVirtualMemory`, bukan hanya RAM) sebelum pekerjaan berat, dan matikan lab
+  begitu uji selesai.
 - Polling dashboard tidak ikut diperlambat Chrome di tab yang lama tersembunyi, karena `schedule()` selalu dipanggil dari jawaban
   `fetch`. Kalau diganti `setInterval` atau `setTimeout` berantai, peringatan bersuara bisa terlambat sampai 1 menit.
   `layar.mjs sembunyi` mengujinya.
