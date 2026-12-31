@@ -17,6 +17,16 @@
       - jq
     state: present
 
+# Bawaan Ubuntu Server yang tidak ada gunanya di VM lab: disk multi-jalur, modem, dan pengelola disk untuk desktop.
+# Bersama-sama memakai ±50 MB RAM di tiap VM.
+- name: Matikan layanan bawaan yang tidak dipakai
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+    masked: true
+  loop: [multipathd.socket, multipathd.service, ModemManager.service, udisks2.service]
+
 - name: Zona waktu {{ timezone }}
   community.general.timezone:
     name: "{{ timezone }}"

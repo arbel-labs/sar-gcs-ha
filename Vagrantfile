@@ -16,9 +16,11 @@ BOX = "bento/ubuntu-24.04"
 BOX_VERSION = "202510.26.0"
 
 NODES = [
-  { name: "ctrl", ip: "192.168.10.40", mem: 1024 },
-  { name: "lb1",  ip: "192.168.10.11", mem: 512 },
-  { name: "lb2",  ip: "192.168.10.12", mem: 512 },
+  # ctrl 1280: Ansible, backup, dan sejak Fase 14 juga Prometheus + Grafana. Tambahannya diambil dari kedua LB, yang hanya
+  # memakai ±200 MB, jadi jumlah RAM semua VM tetap sama.
+  { name: "ctrl", ip: "192.168.10.40", mem: 1280 },
+  { name: "lb1",  ip: "192.168.10.11", mem: 384 },
+  { name: "lb2",  ip: "192.168.10.12", mem: 384 },
   { name: "web1", ip: "192.168.10.21", mem: 512 },
   { name: "web2", ip: "192.168.10.22", mem: 512 },
   { name: "web3", ip: "192.168.10.23", mem: 512 },
