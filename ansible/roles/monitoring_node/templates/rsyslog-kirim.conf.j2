@@ -4,6 +4,10 @@
 # Angka 10 di nama berkas ini disengaja: 49-haproxy.conf menghentikan pemrosesan log HAProxy, jadi salinannya harus
 # diambil sebelum itu.
 module(load="omrelp")
+
+# Bawaan Ubuntu meringkas baris yang sama persis jadi "message repeated 2 times", sehingga jam tiap barisnya hilang. Saat
+# menelusuri failover justru itu yang dibaca, mis. tiga peringatan Keepalived berturut-turut.
+$RepeatedMsgReduction off
 {% set berkas = namespace(semua={}) %}
 {% for grup, daftar in monitoring_node_berkas_log.items() if inventory_hostname in groups[grup] %}
 {% set berkas.semua = berkas.semua | combine(daftar) %}

@@ -22,12 +22,18 @@ groups:
             count by (pembaca) (mysql_perf_schema_replication_group_member_info{member_state="ONLINE"}) * 2
             > count by (pembaca) (mysql_perf_schema_replication_group_member_info))
 
+      # Berapa node yang pendapatnya dipakai.
+      - record: gcs:db_penilai
+        expr: count(count by (pembaca) (gcs:db_mayoritas))
+
       # 2 = database utama, 1 = cadangan, 0 = sedang bergabung atau terputus, -1 = mati atau di luar grup. Tanpa nilai sama
       # sekali kalau program pengumpul datanya di ctrl yang tidak menjawab: tidak tahu bukan berarti mati.
+      # Peran ditentukan suara terbanyak. Database utama yang baru tersambung lagi sempat melihat semua anggota ONLINE dan
+      # mengaku masih utama, 2–4 detik sebelum sadar sudah dikeluarkan; satu suara itu kalah dari dua node lain.
       - record: gcs:db
         expr: >-
-          max by (node) (gcs:db_mayoritas{member_state="ONLINE", member_role="PRIMARY"}) * 2
-          or max by (node) (gcs:db_mayoritas{member_state="ONLINE"})
+          (count by (node) (gcs:db_mayoritas{member_state="ONLINE", member_role="PRIMARY"}) * 2 > scalar(gcs:db_penilai)) * 0 + 2
+          or (count by (node) (gcs:db_mayoritas{member_state="ONLINE"}) * 2 > scalar(gcs:db_penilai)) * 0 + 1
           or max by (node) (gcs:db_mayoritas) * 0
           or (max by (node) (label_replace(up{job="db"}, "node", "$1", "pembaca", "(.+)")) * 0 - 1
               and on () max(up{job="db"}) == 1)

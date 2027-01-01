@@ -73,3 +73,37 @@ tests:
       - expr: gcs:db
         eval_time: 1m
         exp_samples: []
+
+  # Jaringan db1 baru tersambung lagi: ia melihat ketiga anggota ONLINE dan mengaku masih database utama, padahal db2 dan db3
+  # sudah mengeluarkannya dan memilih db2. Suara terbanyak yang dipakai, jadi tidak pernah ada dua database utama.
+  - name: db1 baru tersambung lagi dan belum sadar sudah dikeluarkan
+    interval: 1m
+    input_series:
+      - series: >-
+          mysql_perf_schema_replication_group_member_info{pembaca="db1", node="db1", member_state="ONLINE", member_role="PRIMARY"}
+        values: "1"
+      - series: >-
+          mysql_perf_schema_replication_group_member_info{pembaca="db1", node="db2", member_state="ONLINE", member_role="SECONDARY"}
+        values: "1"
+      - series: >-
+          mysql_perf_schema_replication_group_member_info{pembaca="db1", node="db3", member_state="ONLINE", member_role="SECONDARY"}
+        values: "1"
+      - series: >-
+          mysql_perf_schema_replication_group_member_info{pembaca="db2", node="db2", member_state="ONLINE", member_role="PRIMARY"}
+        values: "1"
+      - series: >-
+          mysql_perf_schema_replication_group_member_info{pembaca="db2", node="db3", member_state="ONLINE", member_role="SECONDARY"}
+        values: "1"
+      - series: >-
+          mysql_perf_schema_replication_group_member_info{pembaca="db3", node="db2", member_state="ONLINE", member_role="PRIMARY"}
+        values: "1"
+      - series: >-
+          mysql_perf_schema_replication_group_member_info{pembaca="db3", node="db3", member_state="ONLINE", member_role="SECONDARY"}
+        values: "1"
+    promql_expr_test:
+      - expr: gcs:db
+        eval_time: 0m
+        exp_samples:
+          - {labels: 'gcs:db{node="db1"}', value: 0}
+          - {labels: 'gcs:db{node="db2"}', value: 2}
+          - {labels: 'gcs:db{node="db3"}', value: 1}
