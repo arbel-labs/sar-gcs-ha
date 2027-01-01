@@ -11,6 +11,8 @@
   environment:
     DEBIAN_FRONTEND: noninteractive
 
+# Diperiksa mysqld sebelum dipasang, jadi salah ketik tidak pernah sampai ke MySQL yang sedang jalan. Berkas calonnya
+# harus di /etc/mysql: AppArmor melarang mysqld membaca folder sementara Ansible.
 - name: Konfigurasi syarat InnoDB Cluster (zz-cluster.cnf)
   ansible.builtin.template:
     src: zz-cluster.cnf.j2
@@ -18,7 +20,9 @@
     owner: root
     group: root
     mode: "0644"
-  notify: Restart mysql
+    validate: >-
+      sh -c 'install -m 644 %s /etc/mysql/calon.cnf;
+      mysqld --defaults-file=/etc/mysql/calon.cnf --user=mysql --validate-config; r=$?; rm /etc/mysql/calon.cnf; exit $r'
 
 - name: Folder drop-in systemd untuk mysql
   ansible.builtin.file:
@@ -50,8 +54,33 @@
     state: started
     enabled: true
 
-- name: Terapkan konfigurasi sekarang (restart kalau berubah)
+- name: Terapkan batas waktu berhenti sekarang (kalau berubah)
   ansible.builtin.meta: flush_handlers
+
+# MySQL hanya membaca pengaturannya saat menyala, jadi berkas yang lebih baru daripada saat MySQL menyala berarti belum
+# berlaku. Yang dibandingkan umur berkasnya, bukan "template berubah": restart yang belum sempat dikerjakan karena
+# playbook berhenti di tengah jalan tetap ketahuan di run berikutnya.
+# Role ini jalan di semua node DB bersamaan. Node yang sedang melayani cluster karena itu tidak di-restart di sini,
+# tetapi satu demi satu oleh role innodb_cluster (tasks/restart.yml).
+- name: Pengaturan yang tertulis sudah berlaku?
+  ansible.builtin.shell: |
+    [ /etc/mysql/mysql.conf.d/zz-cluster.cnf -nt /run/mysqld/mysqld.pid ] || { echo berlaku; exit; }
+    timeout 10 mysql -uroot -NB -e "SELECT IF(COUNT(*), 'bergiliran', 'langsung') FROM
+      performance_schema.replication_group_members WHERE MEMBER_ID = @@server_uuid
+      AND MEMBER_STATE IN ('ONLINE', 'RECOVERING')" || echo bergiliran
+  register: mysql_server_pengaturan
+  changed_when: false
+
+- name: Restart MySQL yang belum melayani cluster
+  ansible.builtin.systemd:
+    name: mysql
+    state: restarted
+  when: mysql_server_pengaturan.stdout | default('') == 'langsung'
+
+- name: MySQL yang sedang melayani cluster menunggu giliran
+  ansible.builtin.debug:
+    msg: "[INFO] pengaturan MySQL berubah; {{ inventory_hostname }} di-restart bergiliran di langkah InnoDB Cluster"
+  when: mysql_server_pengaturan.stdout | default('') == 'bergiliran'
 
 - name: Tunggu port MySQL 3306 siap di {{ ansible_host }}
   ansible.builtin.wait_for:

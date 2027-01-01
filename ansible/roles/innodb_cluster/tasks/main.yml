@@ -15,6 +15,10 @@
 - name: Pastikan cluster ada dan semua node jadi anggota
   ansible.builtin.import_tasks: cluster.yml
 
+# Setelah cluster.yml, supaya node yang keluar dari cluster sudah dikembalikan dulu.
+- name: Terapkan pengaturan MySQL yang berubah, satu node demi satu
+  ansible.builtin.import_tasks: restart.yml
+
 - name: Database, tabel, dan user aplikasi
   ansible.builtin.import_tasks: app_schema.yml
 

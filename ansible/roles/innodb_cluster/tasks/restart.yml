@@ -1,0 +1,60 @@
+---
+# Restart MySQL satu node demi satu selagi cluster tetap melayani. Dipakai site.yml (hanya node yang pengaturannya
+# berubah, ditandai role mysql_server) dan playbooks/db-restart.yml (semua node).
+#
+# SECONDARY dulu, PRIMARY terakhir. Dengan urutan itu peran PRIMARY cukup berpindah satu kali, dan pindahnya ke node
+# yang sudah selesai di-restart. Node berikutnya baru disentuh setelah semua anggota ONLINE lagi, jadi pengaturan yang
+# salah paling banyak menjatuhkan satu node.
+- name: Peran tiap node DB yang perlu di-restart
+  ansible.builtin.command:
+    argv: [timeout, "5", mysql, -uroot, -NB, -e, "{{ innodb_cluster_peran_sql }}"]
+  delegate_to: "{{ item }}"
+  become: true
+  loop: "{{ groups['dbservers'] }}"
+  when: >-
+    innodb_cluster_restart_semua
+    or (hostvars[item]['mysql_server_pengaturan'] | default({})).stdout | default('') == 'bergiliran'
+  register: ic_peran
+  changed_when: false
+  failed_when: false  # MySQL yang mati tidak punya peran; ditolak di langkah "harus ONLINE dulu"
+
+- name: Urutan restart
+  ansible.builtin.set_fact:
+    ic_giliran: >-
+      {{ (ic_perlu | rejectattr('stdout', 'equalto', 'PRIMARY') | list
+          + ic_perlu | selectattr('stdout', 'equalto', 'PRIMARY') | list) | map(attribute='item') | list }}
+  vars:
+    ic_perlu: "{{ ic_peran.results | selectattr('stdout', 'defined') | list }}"
+
+- name: Restart bergiliran
+  when: ic_giliran | length > 0
+  block:
+    - name: Node yang di-restart, sesuai urutan
+      ansible.builtin.debug:
+        msg: "[INFO] MySQL di-restart satu demi satu: {{ ic_giliran | join(', ') }}"
+
+    # Satu node akan keluar sebentar, jadi semua anggota harus sehat dulu. Yang ditanya node giliran terakhir: kalau PRIMARY
+    # ikut di-restart, itulah node-nya, dan pandangannya pasti pandangan mayoritas.
+    - name: Semua anggota cluster harus ONLINE dulu
+      ansible.builtin.command:
+        argv: [timeout, "5", mysql, -uroot, -NB, -e, "{{ innodb_cluster_lengkap_sql }}"]
+      delegate_to: "{{ ic_giliran | last }}"
+      become: true
+      register: ic_lengkap
+      until: ic_lengkap.stdout | default('') == 'lengkap'
+      retries: 10
+      delay: 3
+      changed_when: false
+  rescue:
+    - name: Batal karena cluster belum lengkap
+      ansible.builtin.fail:
+        msg: >-
+          [FATAL] MySQL tidak di-restart: {{ ic_lengkap.stdout | default('', true) or 'MySQL tidak menjawab' }}, padahal
+          semua anggota (minimal 3) harus ONLINE. Pengaturan yang berubah sudah tertulis tetapi belum berlaku.
+          Jalankan playbooks/db-recover.yml, lalu ulangi perintah ini.
+
+- name: Satu putaran per node
+  ansible.builtin.include_tasks: restart_node.yml
+  loop: "{{ ic_giliran }}"
+  loop_control:
+    loop_var: db_node

@@ -1,0 +1,36 @@
+---
+# Satu putaran dari restart bergiliran (restart.yml). db_node = node yang di-restart.
+- name: Peran saat ini di {{ db_node }}
+  ansible.builtin.command:
+    argv: [timeout, "5", mysql, -uroot, -NB, -e, "{{ innodb_cluster_peran_sql }}"]
+  delegate_to: "{{ db_node }}"
+  become: true
+  register: ic_peran_kini
+  changed_when: false
+
+- name: Pindahkan dulu peran PRIMARY dari {{ db_node }}
+  ansible.builtin.command:
+    argv: [timeout, "{{ innodb_cluster_status_timeout }}", mysqlsh, --no-wizard, --js, --file, "{{ role_path }}/files/switch_primary.js"]
+  environment: "{{ innodb_cluster_env | combine({'JL_DARI': hostvars[db_node]['ansible_host']}) }}"
+  register: ic_pindah
+  changed_when: "'[CHANGED]' in ic_pindah.stdout"
+  failed_when: ic_pindah.rc != 0 or '[FATAL]' in ic_pindah.stdout
+  when: ic_peran_kini.stdout == 'PRIMARY'
+
+- name: Restart MySQL di {{ db_node }}
+  ansible.builtin.systemd_service:
+    name: mysql
+    state: restarted
+  delegate_to: "{{ db_node }}"
+  become: true
+
+- name: Tunggu semua anggota ONLINE lagi, dilihat dari {{ db_node }}
+  ansible.builtin.command:
+    argv: [timeout, "5", mysql, -uroot, -NB, -e, "{{ innodb_cluster_lengkap_sql }}"]
+  delegate_to: "{{ db_node }}"
+  become: true
+  register: ic_lengkap
+  until: ic_lengkap.stdout | default('') == 'lengkap'
+  retries: 90
+  delay: 2
+  changed_when: false

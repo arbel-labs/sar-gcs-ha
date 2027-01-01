@@ -31,6 +31,21 @@ innodb_cluster_status_timeout: 60
 # Jarak (detik) antar tanda hadir yang ditulis tiap MySQL Router ke metadata cluster (files/router.js).
 innodb_cluster_router_jeda: 300
 
+# Restart bergiliran (tasks/restart.yml): false = hanya node yang pengaturannya berubah, true = semua node DB.
+innodb_cluster_restart_semua: false
+
+# Peran satu node; kosong kalau tidak ONLINE.
+innodb_cluster_peran_sql: >-
+  SELECT MEMBER_ROLE FROM performance_schema.replication_group_members
+  WHERE MEMBER_ID = @@server_uuid AND MEMBER_STATE = 'ONLINE'
+
+# "lengkap" = semua anggota yang tercatat di cluster ONLINE, dan jumlahnya cukup untuk kehilangan satu node (minimal 3).
+innodb_cluster_lengkap_sql: >-
+  SELECT IF(ada >= 3 AND ada = tercatat, 'lengkap', CONCAT(ada, ' dari ', tercatat, ' anggota ONLINE')) FROM
+  (SELECT COALESCE(SUM(MEMBER_STATE = 'ONLINE'), 0) AS ada,
+  (SELECT COUNT(*) FROM mysql_innodb_cluster_metadata.instances) AS tercatat
+  FROM performance_schema.replication_group_members) AS anggota
+
 # Keadaan grup menurut satu node (tasks/quorum.yml): "mayoritas" = grupnya masih punya lebih dari separuh anggota,
 # "beku" = merasa ONLINE tetapi tidak punya mayoritas, "di luar grup" = tidak ikut grup.
 innodb_cluster_quorum_sql: >-
