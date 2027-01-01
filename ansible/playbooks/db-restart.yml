@@ -1,0 +1,17 @@
+---
+# Restart MySQL di semua node DB satu demi satu, tanpa menghentikan layanan (mis. setelah paket MySQL diperbarui).
+#
+#   ./scripts/ctrl.sh ansible-playbook playbooks/db-restart.yml
+#
+# Pengaturan MySQL yang diubah lewat Ansible tidak butuh playbook ini: site.yml --tags db memakai cara yang sama untuk
+# node yang pengaturannya berubah. Ditolak kalau ada anggota cluster yang tidak ONLINE.
+- name: Restart MySQL bergiliran
+  hosts: controller
+  gather_facts: false
+  tasks:
+    - name: SECONDARY dulu, PRIMARY terakhir
+      ansible.builtin.include_role:
+        name: innodb_cluster
+        tasks_from: restart
+      vars:
+        innodb_cluster_restart_semua: true
