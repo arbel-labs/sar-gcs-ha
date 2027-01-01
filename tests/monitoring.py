@@ -157,20 +157,24 @@ def kejadian_matriks(inv, p):
     """[(kejadian, waktu menurut matriks.py, kueri, nilai yang harus muncul)]"""
     aksi = p['mulai_unix'] + p['t_aksi']
     pulih, w, (lb1, lb2) = aksi + p['t_pulih'], p['waktu'], inv['lbs'][:2]
-    kena, baru = p['target'], p['primary_baru']
-    if p['skenario'] == 'web':
-        return [(f'{kena} berhenti dipakai', aksi + w['web_down_s'], f'gcs:web{{node="{kena}"}}', 0),
+    kena, baru = p['target'].split('+')[-1], p['primary_baru']  # skenario gabungan: "lb1+db3"
+    isi = []
+    if 'web_down_s' in w:
+        isi += [(f'{kena} berhenti dipakai', aksi + w['web_down_s'], f'gcs:web{{node="{kena}"}}', 0),
                 (f'{kena} dipakai lagi', pulih + w['web_up_s'], f'gcs:web{{node="{kena}"}}', 1)]
-    if p['skenario'] == 'lb-haproxy':
-        return [(f'VIP pindah ke {lb2}', aksi + w['lb2_master_s'], f'gcs:vip{{node="{lb2}"}}', 1),
+    if 'lb2_master_s' in w:
+        isi += [(f'VIP pindah ke {lb2}', aksi + w['lb2_master_s'], f'gcs:vip{{node="{lb2}"}}', 1),
                 (f'VIP kembali ke {lb1}', pulih + w['lb1_master_s'], f'gcs:vip{{node="{lb1}"}}', 1)]
-    if p['skenario'] == 'db-primary':
-        return [(f'database utama jadi {baru}', aksi + w['primary_baru_s'], f'gcs:db{{node="{baru}"}}', 2),
+    if 'primary_baru_s' in w:
+        isi += [(f'database utama jadi {baru}', aksi + w['primary_baru_s'], f'gcs:db{{node="{baru}"}}', 2),
                 (f'{kena} bergabung lagi', pulih + w['rejoin_s'], f'gcs:db{{node="{kena}"}}', 1)]
-    return []
+    return sorted(isi, key=lambda k: k[1])
 
 
-PINDAH = {'web': (0, 0), 'lb-haproxy': (2, 0), 'db-primary': (0, 1)}  # perpindahan VIP dan database utama yang seharusnya
+# Perpindahan VIP dan database utama yang seharusnya terlihat. Yang tidak ada di sini tidak dicocokkan: pada crash yang
+# langsung sembuh VIP bisa pergi dan kembali di antara dua pengambilan angka (2 s), dan pada split brain ada dua pemegang.
+PINDAH = {'web': (0, 0), 'lb-keepalived': (2, 0), 'lb-haproxy': (2, 0), 'lb-macet': (2, 0), 'lb-crash': (2, 0),
+          'lb-listrik': (2, 0), 'db-primary': (0, 1), 'db-partisi': (0, 1), 'gabungan': (2, 1)}
 
 
 def uji_cocok(inv, folder):
@@ -194,7 +198,7 @@ def uji_cocok(inv, folder):
                        for r in ('gcs:vip_pegang', 'gcs:db_utama'))
         hasil(hitung == PINDAH[p['skenario']],
               f'{label:<14} perpindahan di grafik: VIP {hitung[0]:g}, database utama {hitung[1]:g}')
-        if p['skenario'] == 'lb-haproxy':
+        if PINDAH[p['skenario']][0] and p['skenario'] != 'lb-listrik':  # mati listrik: catatan terakhirnya ikut hilang
             banyak, hilang, jarak = banding_jurnal(inv, awal, akhir)
             hasil(banyak and not hilang, f'{label:<14} {banyak} catatan Keepalived lb1 dan lb2 ada di ctrl, jamnya '
                                          f'berbeda paling banyak {jarak * 1000:.0f} ms{kurang(hilang)}')
