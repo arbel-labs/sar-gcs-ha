@@ -7,7 +7,7 @@ Penjelasan sederhana dan analogi: `docs/catatan-analisis.md`, bagian "Restart be
 
 | Cek lulus | Hasil |
 |---|---|
-| Setiap angka di laporan bersumber dari berkas di `docs/hasil/` | lulus: 511 angka diperiksa skrip, dan angka utamanya dihitung ulang dari data mentah (bagian 5) |
+| Setiap angka di laporan bersumber dari berkas di `docs/hasil/` | lulus: 516 angka diperiksa skrip, dan angka utamanya dihitung ulang dari data mentah (bagian 5) |
 | Mengubah pengaturan MySQL tidak menghentikan layanan | lulus: 0 dari 834 kiriman gagal; dulu penyimpanan berhenti 127 dan 132 detik (bagian 1) |
 | web4 dan db4 bekerja dengan firewall dan monitoring aktif | lulus: ditambah, diuji, dan dikeluarkan lagi tanpa laporan yang hilang (bagian 2) |
 | Semua skenario diukur ulang di kondisi akhir | lulus: 46 percobaan dari 16 skenario, 7.350 laporan dibuat, 0 hilang, 0 ganda (bagian 3) |
@@ -111,7 +111,7 @@ Semua skenario dari Fase 7 sampai 11 dijalankan lagi di kondisi akhir, dengan fi
 **46 percobaan, 7.350 laporan drone dibuat, 0 hilang, 0 ganda**, dan isi ketiga database sama persis di setiap percobaan.
 Tabel lengkap: `fase16-matriks.md`.
 
-Skenario yang sudah diukur di Fase 7 (waktu = rata-rata 3 percobaan, yang gagal = jumlahnya):
+Skenario yang sudah diukur di Fase 7 (waktu = rata-rata 3 percobaan; yang gagal = jumlahnya, termasuk selama pemulihan):
 
 | Skenario | Yang diukur | Waktu, Fase 7 | Waktu, Fase 16 | Baca gagal, Fase 7 | Baca gagal, Fase 16 | Kiriman gagal, Fase 7 | Kiriman gagal, Fase 16 |
 |---|---|---|---|---|---|---|---|
@@ -139,6 +139,10 @@ Skenario yang ditambahkan sesudahnya:
   ditambahkan sesudahnya tidak membuatnya lambat lagi.
 - **Database utama mati: 0,7 menjadi 1,2 detik, bukan perlambatan.** Di 21 percobaan dari Fase 7 sampai 16, waktunya naik turun antara
   0,4 dan 1,4 detik.
+- **Split brain: 0,5 menjadi 1,2 detik, bukan perlambatan.** Menurut catatan Keepalived, kedua load balancer sepakat lagi 0,1–0,6
+  detik setelah tersambung, sama seperti di Fase 9. Rata-ratanya naik karena satu percobaan (2,0 detik): permintaan status dari
+  `matriks.py` terkirim tepat saat VIP berpindah, lalu menunggu batas waktunya (1,5 detik). Client di percobaan itu sudah dilayani
+  lb1 dalam 0,3 detik.
 - **Salah hapus: 31 sampai 64 detik.** Lamanya bergantung pada banyaknya laporan sejak backup terakhir, karena semuanya diputar ulang.
 - **Tiga gangguan yang masih lama:** mayoritas database hilang (±140 detik setelah jaringannya tersambung lagi), database utama terputus
   dari dua node lain (±22 detik), dan HAProxy macet (±7 detik). Laporannya tertunda, tidak hilang.
@@ -193,7 +197,7 @@ sampai setelah ctrl menyala lagi.
 Yang diperiksa adalah laporan pengembangan Fase 8–16 (docx, tidak di-push), dengan dua cara:
 
 1. **Angka utama tiap fase dihitung ulang dari data mentah**, bukan dicocokkan dengan tabel yang sudah jadi. Hasilnya sama semua.
-2. **Semua angka di bagian 4 sampai 6 dicari di `docs/hasil/` oleh skrip.** 511 angka diperiksa dan semuanya ada. Dua di antaranya,
+2. **Semua angka di bagian 4 sampai 6 dicari di `docs/hasil/` oleh skrip.** 516 angka diperiksa dan semuanya ada. Dua di antaranya,
    3.681 dan 1.161, adalah jumlah dari data mentah Fase 10 yang belum pernah ditulis; sekarang ada di tabel bawah.
 
 Cara kedua hanya membuktikan angkanya ada di berkas bukti, bukan bahwa konteksnya benar. Karena itu cara pertama tetap perlu.
