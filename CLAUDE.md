@@ -13,7 +13,7 @@ ditambah lewat inventory + 1 perintah.
 
 ## Status kode
 
-Fase 1–14 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
+Fase 1–14 dan 16 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
 dari nol dengan satu `site.yml` tanpa error (±14 menit), dan web4/db4 bisa ditambah/dikeluarkan dengan satu
 perintah. Fase 6 (edge mesh, opsional) memakai VM `edge` terpisah (`autostart: false`). Fase 7: matriks 10 skenario
 sudah diukur (`docs/hasil/fase7-matriks.md`); laporan Word dan video demo selesai (disimpan lokal, tidak di-push).
@@ -26,14 +26,24 @@ terjadwal di ctrl, salah hapus dipulihkan tanpa menghentikan layanan, umur data 
 drone + kuota, HTTPS dengan CA lab, akun khusus MySQL Router (`docs/hasil/fase12-keamanan.md`). Fase 13 (dashboard di
 lapangan): peta offline, peringatan drone, jejak GPX/CSV, mode terang, jawaban status di-cache 1 s per web
 (`docs/hasil/fase13-dashboard.md`). Fase 14 (riwayat): Prometheus + Grafana dan log semua VM di ctrl, layanan tidak bergantung
-padanya (`docs/hasil/fase14-monitoring.md`). Fase 15–16 = pengembangan lanjutan di `docs/ROADMAP.md` (multi-laptop,
-dokumentasi akhir).
+padanya (`docs/hasil/fase14-monitoring.md`). Fase 15 (beberapa laptop) dilewati atas keputusan user; alasannya di
+`docs/ROADMAP.md`. Fase 16 (penutup): MySQL di-restart bergiliran, web4/db4 dengan firewall dan monitoring, semua skenario diukur
+ulang: 46 percobaan, 7.350 laporan, 0 hilang (`docs/hasil/fase16-akhir.md`).
 Tiap fase yang selesai juga ditulis ke laporan pengembangan
 `docs/laporan/Laporan_Pengembangan_HA_GCS.docx` (lokal, tidak di-push; generator di `E:\dev-cache\laporan`).
 Tugas utama: jalankan per fase sesuai `docs/ROADMAP.md`, temukan error, perbaiki di role, verifikasi.
 
 Roadmap, checklist, dan "Cek lulus" tiap fase ada di `docs/ROADMAP.md`. Sebelum membuat rencana,
 baca bagian fase yang sedang dikerjakan.
+
+## Branch
+
+- `final-party`: versi paling lengkap; semua pekerjaan dan commit baru di sini. Isi `main` selalu sama, karena halaman depan
+  GitHub memakainya. Setelah commit: `git fetch . final-party:main && git push origin final-party main` (keduanya hanya maju,
+  tidak menimpa).
+- `main-project`: versi dasar untuk dosen (Fase 1–7, commit 4db56eb + keterangan di dokumennya). Tidak dikembangkan lagi.
+- Jangan pindah ke `main-project` di folder ini: VM membacanya sebagai `/vagrant` dan dibangun dengan versi lengkap. Untuk melihat
+  versi dasar pakai GitHub, atau `git worktree add <folder lain di E:> main-project`, dan jangan menjalankan playbook dari sana.
 
 ## Lingkungan
 
@@ -97,6 +107,7 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
     ansible/playbooks/site.yml         # bangun semuanya (pakai --tags per fase)
     ansible/playbooks/status.yml       # VIP di LB mana, backend HAProxy, status cluster + quorum
     ansible/playbooks/db-recover.yml   # setelah semua VM DB pernah mati bersamaan
+    ansible/playbooks/db-restart.yml   # restart MySQL di semua node DB satu demi satu, layanan tetap jalan (Fase 16)
     ansible/playbooks/backup.yml       # backup sekarang juga (di luar jadwal)
     ansible/playbooks/restore.yml      # daftar penghapusan, uji backup, pratinjau, kembalikan (-e terapkan=true)
     ansible/playbooks/services.yml     # nyalakan lagi layanan inti yang tertinggal mati (dipakai start.sh)
@@ -146,7 +157,7 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   (di laptop ini `python` = alias Microsoft Store; pakai `py -X utf8 ...`. `probe.py --duration N` berhenti sendiri,
   cocok untuk dijalankan di background)
 - Benchmark (di ctrl): `./scripts/ctrl.sh bash /vagrant/tests/bench.sh <label>`
-- Matriks skenario (di ctrl, ±35 menit, tutup tab dashboard dulu): `./scripts/ctrl.sh python3 /vagrant/tests/matriks.py`
+- Matriks skenario (di ctrl, ±40 menit, tutup tab dashboard dulu): `./scripts/ctrl.sh python3 /vagrant/tests/matriks.py`
   (`--only web,db-primary`, `--rounds N`). Kode keluar 1 = ada laporan drone yang hilang/ganda. Hasil masuk
   `docs/hasil/uji-matriks.md` + `docs/hasil/uji/` (tidak ikut git);
   hasil resmi satu fase pakai `--folder faseN`. Tabel ditulis ulang dari JSON dengan `--laporan --folder faseN`
@@ -213,7 +224,13 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   grup sendiri → jalankan `playbooks/db-recover.yml`.
 - `addInstance` memakai clone: node baru restart sekali dan butuh waktu ±1–2 menit; jangan dibatalkan.
 - db4 jangan sekadar di-halt selama masih anggota cluster (4 anggota, quorum 3 → toleransi gagal 0). Keluarkan
-  dulu dengan `playbooks/scale-in.yml`. Dengan 11 VM menyala, RAM host tinggal ±0,5 GB.
+  dulu dengan `playbooks/scale-in.yml`. web4 + db4 menambah ±1,7 GB memori virtual di atas ±7,3 GB untuk 9 VM: mulai hanya kalau
+  yang bebas masih di atas 3,5 GB, dan minta user menutup aplikasi besar dulu.
+- web4 yang lama mati masih memakai konfigurasi Router lamanya. Begitu firewall DB mengenal alamatnya, Router itu terus mencoba
+  masuk (±80 peringatan per menit di log tiap node DB) sampai `site.yml` mem-bootstrap ulang. Berhenti sendiri, bukan serangan.
+- VM yang terakhir menyala sebelum Fase 8 masih punya baris /vagrant di `/etc/fstab` pada boot pertamanya, jadi halt pertamanya
+  bisa berakhir "Forcing shutdown" (db4, 1 Jan 2027). `vagrant up` itu sendiri yang menghapus barisnya; halt kedua sudah bersih.
+  `edge` belum dinyalakan lagi sejak 15 Des 2026.
 - Jam: chrony di semua node (role common), ctrl = server NTP lab, node lain mengikuti ctrl. Sinkron jam Guest
   Additions dimatikan lewat extradata `GetHostTimeDisabled` di Vagrantfile; extradata baru berlaku setelah VM
   mati-nyala penuh (bukan resume). `makestep 1 -1` membetulkan jam VM yang dilanjutkan dari keadaan *saved*, tapi
@@ -276,8 +293,14 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - CA lab: kuncinya dimusnahkan setelah sertifikat dibuat. Sertifikat baru (IP LB berubah, sisa < 30 hari) = CA baru, dan
   harus didaftarkan lagi di Windows (README, bagian Keamanan). Windows menampilkan jendela "Security Warning" saat itu;
   beri tahu saya dulu sebelum memunculkannya.
-- Handler `Restart mysql` (role `mysql_server`) me-restart ketiga node DB sekaligus. Jangan mengubah `zz-cluster.cnf` lewat
-  `--tags db` selagi lab dipakai; jalankan per node dengan `--limit`. Belum diperbaiki.
+- Restart MySQL sengaja bukan handler (handler jalan di ketiga node DB bersamaan; layanan pernah berhenti ±130 s karenanya).
+  `--tags db` menulis `zz-cluster.cnf` di semua node, lalu `innodb_cluster/tasks/restart.yml` me-restart satu demi satu dari
+  ctrl: SECONDARY dulu, PRIMARY dipindah lewat AdminAPI lalu terakhir. Ditolak kalau ada anggota yang tidak ONLINE.
+  - Tanda "perlu restart" = berkasnya lebih baru daripada `/run/mysqld/mysqld.pid`, bukan "template berubah". Jadi
+    `--limit dbservers` hanya menulis berkasnya; restart dikerjakan run berikutnya yang mengikutkan ctrl.
+  - Berkas diperiksa `mysqld --validate-config` sebelum dipasang. Calonnya harus di `/etc/mysql`: AppArmor melarang mysqld
+    membaca folder lain. Nilai yang lolos tetapi membuat MySQL gagal menyala hanya menjatuhkan satu node (SECONDARY pertama).
+  - Restart tanpa mengubah pengaturan (mis. setelah paket MySQL diperbarui): `playbooks/db-restart.yml`.
 - Rahasia baru: tambahkan namanya ke daftar `RAHASIA` di `provision-ctrl.sh`, lalu `vagrant provision ctrl`. Yang lama
   tidak berubah.
 - `ansible.cfg` memakai `ServerAliveInterval`: tanpa itu playbook menggantung kalau VM dijeda di tengah sambungan SSH.
@@ -342,6 +365,8 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
     memakai angka lain akan kosong sampai nama angkanya ditambahkan di sana. `monitoring.py grafik` memeriksa semua kueri.
   - Keadaan server disimpulkan di `aturan.yml.j2` (`gcs:vip`, `gcs:web`, `gcs:db`); dipakai grafik dan `monitoring.py`. Ujinya
     `tests/aturan-monitoring.yml` (dijalankan `lint.sh`): ubah bersamaan.
+  - `gcs:db` memakai suara terbanyak node yang masih melihat mayoritas (`gcs:db_penilai` = jumlahnya). Jangan dikembalikan ke `max`:
+    setelah partisi tersambung lagi, primary lama mengaku masih utama 2–4 detik dan grafik menampilkan dua database utama.
   - `up{job="db"}` = program pengumpul di ctrl, bukan MySQL (tetap 1 saat MySQL mati).
   - Tiap 2 s ctrl bertanya sekali ke layanan lewat VIP dan ikut round robin, jadi hitungan `lb_distribution.sh` bisa bergeser 1.
   - Semua programnya di `monitoring.slice` (giliran CPU/disk paling belakang, RAM paling banyak 800 MB). `services.yml` sengaja
@@ -351,9 +376,10 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
 - Log terpusat: rsyslog → ctrl lewat RELP (tiap baris dikonfirmasi). AppArmor hanya membolehkan rsyslogd membaca pengaturan di
   `/etc/rsyslog.d`, jadi `validate:` tidak bisa dipakai; `rsyslogd -N1` dijalankan setelah berkasnya terpasang. Izin melihat isi
   `/var/log` (`/etc/apparmor.d/rsyslog.d/gcs`) jangan dihapus: tanpa itu berkas log yang dirotasi kadang tidak diikuti lagi,
-  tanpa pesan galat. Log yang bising disaring di `rsyslog-kirim.conf.j2`. `timeout="10"` di sana juga berarti lama VM menunggu
-  saat dimatikan kalau ctrl tidak menjawab, dan ctrl sendiri selalu menunggu selama itu. Dengan 30, `vagrant halt ctrl` butuh
-  46 s, padahal Vagrant mematikan paksa setelah 60 s.
+  tanpa pesan galat. Log yang bising disaring di `rsyslog-kirim.conf.j2`. `$RepeatedMsgReduction off` di sana juga jangan dihapus:
+  bawaan Ubuntu meringkas baris yang sama jadi "message repeated 2 times", dan jam tiap barisnya hilang. `timeout="10"` di sana
+  juga berarti lama VM menunggu saat dimatikan kalau ctrl tidak menjawab, dan ctrl sendiri selalu menunggu selama itu. Dengan 30,
+  `vagrant halt ctrl` butuh 46 s, padahal Vagrant mematikan paksa setelah 60 s.
 - Variabel milik grup lain (mis. `haproxy_stats_port`) tidak dikenal di ctrl: ambil lewat `hostvars[h]['...']`.
 - RAM VM inti berjumlah 6.656 MB dan sengaja tidak ditambah di Fase 14: ctrl 1.280, LB 384 (dulu 1.024 dan 512). Tiga layanan
   bawaan Ubuntu yang tidak dipakai (multipathd, ModemManager, udisks2) dimatikan di role common, ±50 MB per VM.
@@ -367,6 +393,7 @@ MySQL Router dipasang di tiap web server (bukan 1 VM terpisah) supaya tidak jadi
   mulai, jadi run itu bisa gagal dengan variabel tidak terdefinisi.
 - site.yml yang langsung dijalankan setelah `vagrant up` node baru bisa membuat beberapa tulis DB timeout (> 2 s):
   disk laptop jenuh (boot VM + `apt update` di 11 VM), bukan karena scale-out. Beri jeda beberapa menit saat demo.
+  Terulang di Fase 16: 21 dari 22 kiriman yang gagal ada di 75 detik pertama `site.yml`.
 - WSL2 aktif membuat VirtualBox berjalan di atas Hyper-V (mode NEM, lebih lambat; di laptop ini boot tetap OK).
   Kalau VM gagal boot, cek ini dulu.
 - `vagrant.exe` di Windows merusak tanda kutip ganda di dalam `vagrant ssh -c`. `scripts/ctrl.sh` karena itu

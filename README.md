@@ -6,6 +6,13 @@ dibangun ulang dari nol dengan `vagrant up` + satu playbook Ansible. Gabungan ma
 - **P8** load balancing infrastruktur · **P9** load balancing wireless mesh (opsional, `edge-mesh/`)
 - **P10** HA load balancer (Keepalived + VIP + HAProxy) + Ansible · **P11** MySQL InnoDB Cluster + Ansible
 
+| Branch | Isi |
+|---|---|
+| [`main-project`](https://github.com/arbel-labs/sar-gcs-ha/tree/main-project) | versi dasar, Fase 1–7: materi kuliah P8–P11 |
+| [`final-party`](https://github.com/arbel-labs/sar-gcs-ha/tree/final-party) | versi paling lengkap: ditambah failover lebih cepat, tulis tanpa hilang, backup, keamanan, dan monitoring (Fase 8–16). Isi `main` sama dengan branch ini |
+
+Kedua branch memakai nama VM dan alamat IP yang sama, jadi di satu laptop hanya salah satu yang bisa dijalankan.
+
 ![Topologi](docs/topologi.svg)
 
 | Komponen | Isi |
@@ -19,47 +26,46 @@ dibangun ulang dari nol dengan `vagrant up` + satu playbook Ansible. Gabungan ma
 | Keamanan | firewall per peran di semua node, dipasang dengan pembatalan otomatis kalau aturannya salah |
 | Uji | distribusi LB, probe downtime, simulator 3 drone, benchmark `ab`, uji keamanan dan monitoring (`tests/`) |
 
-**Status:** Fase 1–14 sudah dijalankan di VM dan lulus; semua bukti ada di [`docs/hasil/`](docs/hasil/). Lab bisa
-dibangun ulang dari nol dengan satu `site.yml` (±14 menit), dan web4/db4 ditambah/dikeluarkan dengan satu perintah.
-Fase 8 menambah `start.sh`/`stop.sh` (lab menyala dari keadaan apa pun dengan satu perintah dan mati tanpa dipaksa),
-jam seragam lewat chrony (selisih ≤ 2 ms), dan pemeriksaan otomatis (`lint.sh` + CI). Fase 9 mempercepat failover
-load balancer (HAProxy mati: 5–6 s → 1 s) dan menguji kegagalan kasar: proses crash, HAProxy macet, VM mati listrik,
-split brain. Fase 10 memastikan tidak ada laporan drone yang hilang atau tercatat ganda saat primary database mati,
-terputus, atau kehilangan quorum. Fase 11 menambah backup terjadwal yang bisa dibuktikan isinya, dan pemulihan laporan
-yang terhapus tanpa menghentikan layanan. Fase 12 menambah firewall di semua node, HTTPS, token per drone, dan kuota
-kiriman, sehingga satu drone yang membanjiri server tidak mengganggu drone lain. Fase 13 membuat dashboard berguna di
-lapangan: peta tersimpan di server sendiri, ada peringatan kalau drone bermasalah, dan sepuluh dashboard yang terbuka
-membebani database 2,6 kali satu dashboard (sebelumnya 9,4 kali). Fase 14 menambah riwayat: grafik yang memperlihatkan VIP
-pindah dan database utama berganti, dan log semua VM yang terbaca urut dari satu tempat. Pengembangan lanjutan (Fase 15–16)
-dikerjakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md).
+**Status:** selesai. Fase 1–14 dan 16 sudah dijalankan di VM dan lulus; Fase 15 (beberapa laptop) dilewati, alasannya di
+[`docs/ROADMAP.md`](docs/ROADMAP.md). Yang sudah dibuktikan:
+
+| Kemampuan | Bukti |
+|---|---|
+| Layanan tetap jalan walau satu load balancer, satu web, atau satu database mati, termasuk crash, macet, dan mati listrik | [`fase16-akhir.md`](docs/hasil/fase16-akhir.md), [`fase9-failover-lb.md`](docs/hasil/fase9-failover-lb.md) |
+| Tidak ada laporan drone yang hilang atau tercatat ganda saat server berpindah | [`fase10-tulis-tanpa-hilang.md`](docs/hasil/fase10-tulis-tanpa-hilang.md) |
+| Laporan yang salah dihapus bisa dikembalikan tanpa menghentikan layanan | [`fase11-backup-restore.md`](docs/hasil/fase11-backup-restore.md) |
+| Firewall per peran, HTTPS, token per drone, dan kuota: satu drone yang membanjiri server tidak mengganggu yang lain | [`fase12-keamanan.md`](docs/hasil/fase12-keamanan.md) |
+| Dashboard dan peta jalan tanpa internet; sepuluh dashboard membebani database 2,6 kali satu dashboard | [`fase13-dashboard.md`](docs/hasil/fase13-dashboard.md) |
+| Riwayat kejadian sebagai grafik, dan log semua VM di satu tempat | [`fase14-monitoring.md`](docs/hasil/fase14-monitoring.md) |
+| Lab dibangun ulang dari nol dengan satu `site.yml` (±14 menit); web4/db4 ditambah dan dikeluarkan dengan satu perintah | [`fase5-scaleout.md`](docs/hasil/fase5-scaleout.md), [`fase16-akhir.md`](docs/hasil/fase16-akhir.md) |
+| Menyalakan dan mematikan lab dengan satu perintah, juga kalau sebagian VM mati dan sebagian dijeda | [`fase8-fondasi.md`](docs/hasil/fase8-fondasi.md) |
+
+**Batasnya:** semua VM berjalan di satu laptop. Kalau laptop itu mati, semuanya ikut mati. Yang dibuktikan adalah cara server
+saling menggantikan; di penerapan nyata, server cadangan ditaruh di mesin fisik yang berbeda.
 
 ## Hasil utama
 
-Setiap skenario gangguan diulang 3× (split brain 8×), sambil request baca (tiap 0,2 s) dan 3 drone (tulis tiap 1 s)
-berjalan lewat VIP. Rincian: load balancer [`docs/hasil/fase9-failover-lb.md`](docs/hasil/fase9-failover-lb.md),
-database [`docs/hasil/fase10-tulis-tanpa-hilang.md`](docs/hasil/fase10-tulis-tanpa-hilang.md), salah hapus
-[`docs/hasil/fase11-backup-restore.md`](docs/hasil/fase11-backup-restore.md), scale-out
-[`docs/hasil/fase7-matriks.md`](docs/hasil/fase7-matriks.md), keamanan
-[`docs/hasil/fase12-keamanan.md`](docs/hasil/fase12-keamanan.md).
-
-Setiap laporan drone membawa nomor unik dan dikirim ulang sampai tersimpan. Di semua percobaan database (Fase 10),
-**4.842 laporan dibuat, 0 hilang, 0 ganda**. Semua skenario kecuali mati listrik dan tambah node diulang di Fase 12 dengan
-firewall, token, dan HTTPS aktif: 6.336 laporan dibuat, 0 hilang, 0 ganda, dan waktu failover-nya setara dengan tabel ini.
+Diukur di kondisi akhir (Fase 16). Setiap skenario gangguan diulang 3×, sambil permintaan baca (tiap 0,2 s) dan 3 drone (tulis
+tiap 1 s) berjalan lewat VIP. Dari 46 percobaan, **7.350 laporan drone dibuat, 0 hilang, 0 ganda**. Percobaan tulis
+yang gagal dikirim ulang oleh drone dengan nomor yang sama sampai tersimpan. Tabel lengkap dan perbandingannya dengan Fase 7:
+[`docs/hasil/fase16-matriks.md`](docs/hasil/fase16-matriks.md).
 
 | Skenario | Waktu kejadian | Baca gagal | Percobaan tulis gagal |
 |---|---|---|---|
-| web2 mati | DOWN di HAProxy 4,0 s | 0 / 207 | 0 / 132 |
-| Keepalived lb1 mati | VIP pindah ke lb2 1,2 s | 3 / 154 | 0 / 108 |
-| HAProxy lb1 mati | VIP pindah ke lb2 1,2 s (sebelum Fase 9: 5–6 s) | 3 / 156 | 0 / 108 |
-| HAProxy lb1 macet (proses ada, tidak menjawab) | lb2 mengambil VIP 7,4 s | 23 / 198 | 12 / 129 |
-| VM lb1 mati listrik | lb2 mengambil VIP 2,9 s | 10 / 165 | 4 / 108 |
-| Split brain (LB tidak saling mendengar) | pulih 0,5 s setelah tersambung lagi | 0 / 538 | 2 / 345 |
-| Primary DB mati | primary baru 1,0 s | 0 / 998 | 10 / 622 |
-| Primary DB terputus dari dua node DB lain | primary baru 22 s; node yang terputus menolak semua tulis | 0 / 483 | 134 / 437 |
-| Quorum DB hilang (jaringan putus, satu MySQL crash, satu macet) | pulih 151 s setelah jaringan tersambung (`db-recover.yml`) | 0 / 2937 | 787 / 2563 |
-| lb1 + primary DB mati bersamaan | VIP dan primary pindah 1,9 s, layanan tetap jalan | 3 / 980 | 6 / 615 |
-| Salah hapus laporan drone (`DELETE` di primary) | kembali dalam 26–44 s lewat `restore.yml`, layanan tetap jalan | 0 / 1047 | 0 / 636 |
-| Tambah web4, lalu db4 (Fase 7) | 1 baris inventory + `site.yml` per node | 0 / 2697 | 2 / 1572 (timeout disk laptop) |
+| web2 mati | tidak dipakai lagi dalam 4,0 s | 0 / 345 | 0 / 210 |
+| Keepalived lb1 mati | VIP pindah ke lb2 1,3 s | 3 / 300 | 0 / 192 |
+| HAProxy lb1 mati | VIP pindah ke lb2 1,2 s (Fase 7: 5,6 s) | 5 / 333 | 0 / 213 |
+| HAProxy lb1 macet (proses ada, tidak menjawab) | lb2 mengambil VIP 6,8 s | 23 / 332 | 36 / 291 |
+| VM lb1 mati listrik | lb2 mengambil VIP 3,3 s | 11 / 829 | 15 / 546 |
+| Split brain (LB tidak saling mendengar) | kembali ke satu LB 1,2 s setelah tersambung lagi | 1 / 298 | 6 / 192 |
+| Primary DB mati | primary baru 1,2 s | 0 / 1228 | 9 / 753 |
+| Primary DB terputus dari dua node DB lain | primary baru 22 s; node yang terputus menolak semua tulis | 0 / 690 | 134 / 554 |
+| Quorum DB hilang (jaringan putus, satu MySQL crash, satu macet) | pulih 140 s setelah jaringan tersambung (`db-recover.yml`) | 0 / 2751 | 711 / 2373 |
+| lb1 + primary DB mati bersamaan | VIP dan primary pindah 1,7 s | 3 / 1207 | 7 / 745 |
+| Ketiga MySQL di-restart bergiliran (`db-restart.yml`) | selesai 61 s, minimal 2 dari 3 selalu ONLINE | 0 / 1056 | 0 / 642 |
+| Salah hapus laporan drone (`DELETE` di primary) | kembali dalam 31–64 s lewat `restore.yml` | 0 / 1227 | 0 / 747 |
+| Tambah web4 dan db4 sekaligus | 615 s (`site.yml`), setelah 2 baris inventory | 2 / 3539 | 22 / 2227 |
+| Keluarkan web4 dan db4 lagi | 281 s (`scale-in.yml`) | 0 / 1836 | 0 / 1122 |
 
 ## Prasyarat (laptop Windows)
 
@@ -73,7 +79,7 @@ firewall, token, dan HTTPS aktif: 6.336 laporan dibuat, 0 hilang, 0 ganda, dan w
 
 ## Versi yang teruji
 
-Kombinasi yang dipakai saat Fase 1–14 diuji (Desember 2026). Box dikunci di `Vagrantfile` (`BOX_VERSION`);
+Kombinasi yang dipakai saat semua fase diuji (Desember 2026 – Januari 2027). Box dikunci di `Vagrantfile` (`BOX_VERSION`);
 paket di VM diambil dari repo Ubuntu 24.04, repo resmi MySQL, dan repo resmi Grafana saat provisioning.
 
 | Komponen | Versi | Di mana |
@@ -164,7 +170,7 @@ tetap di Jakarta.
 python tests/probe.py --csv docs/hasil/fase3-x.csv       # detik gangguan saat failover LB (Ctrl+C untuk ringkasan)
 python tests/drone_sim.py --csv docs/hasil/fase4-x.csv   # 3 drone kirim telemetry, yang gagal dikirim ulang (Ctrl+C untuk ringkasan)
 ./scripts/ctrl.sh bash /vagrant/tests/bench.sh normal    # ApacheBench, jalan di ctrl
-./scripts/ctrl.sh python3 /vagrant/tests/matriks.py     # semua skenario gangguan 3x (±35 menit) → docs/hasil/uji-matriks.md
+./scripts/ctrl.sh python3 /vagrant/tests/matriks.py     # semua skenario gangguan 3x (±40 menit) → docs/hasil/uji-matriks.md
 ./tests/lb_mati_listrik.sh                               # VM lb1 mati mendadak 3x (±4 menit), dari Git Bash di laptop
 ./scripts/ctrl.sh python3 /vagrant/tests/keamanan.py     # port terbuka, token, HTTPS, banjir kiriman (±3 menit)
 python tests/keamanan.py                                 # port yang terlihat dari laptop (±1 menit)
@@ -222,6 +228,19 @@ Layanan tetap jalan selama pemulihan, dan laporan yang masuk setelah kejadian ti
   dulu supaya pemulihannya di bawah satu menit.
 - **Letaknya** di ctrl, `/var/backups/gcs` (hanya terbaca root dan user backup). Itu tetap di disk laptop yang sama, jadi
   backup ini tidak melindungi dari laptop yang rusak atau hilang.
+
+## Mengubah pengaturan MySQL
+
+Pengaturannya ada di `ansible/roles/mysql_server/` (`templates/zz-cluster.cnf.j2`, nilainya di `defaults/main.yml`). Setelah
+mengubahnya:
+
+```bash
+./scripts/ctrl.sh ansible-playbook playbooks/site.yml --tags db        # pasang, lalu restart node DB satu demi satu
+./scripts/ctrl.sh ansible-playbook playbooks/db-restart.yml            # hanya restart, mis. setelah paket MySQL diperbarui
+```
+
+Layanan tetap jalan: node cadangan di-restart satu per satu, lalu peran database utama dipindahkan, dan node terakhir baru
+di-restart. Pengaturan yang salah ketik ditolak sebelum dipasang. Kalau ada node DB yang tidak ONLINE, tidak ada yang di-restart.
 
 ## Riwayat: grafik dan log
 
@@ -313,10 +332,11 @@ kejadian buatan (`tests/aturan-monitoring.yml`). Skrip yang sama dijalankan GitH
 ## Demo scale-out (Fase 5)
 
 1. Buka komentar baris `web4` dan/atau `db4` di `ansible/inventory/hosts.ini`.
-2. `vagrant up web4 db4`
-3. `./scripts/ctrl.sh ansible-playbook playbooks/site.yml`
+2. `vagrant up web4 db4`, lalu tunggu beberapa menit sampai disk laptop tenang.
+3. `./scripts/ctrl.sh ansible-playbook playbooks/site.yml` (±10 menit untuk keduanya)
 
-web4 otomatis masuk backend HAProxy di kedua LB; db4 di-clone dan bergabung ke cluster.
+web4 otomatis masuk backend HAProxy di kedua LB; db4 di-clone dan bergabung ke cluster. Firewall semua node, monitoring, dan
+dashboard ikut mengenal node baru itu. Dengan 11 VM, laptop butuh ±9 GB memori virtual untuk VM saja: tutup dulu aplikasi berat.
 
 Mengeluarkan lagi (supaya demo bisa diulang dan RAM laptop longgar):
 
@@ -369,6 +389,8 @@ SSH key ctrl ada di `.lab/` yang **tidak ikut git**. Melihat isi vault:
 | VM berstatus *paused* sendiri, `start.sh` menolak karena ruang disk | drive folder VM penuh (disk VM terus membesar). Kosongkan ruang, lalu `"$VBOX_MSI_INSTALL_PATH/VBoxManage.exe" controlvm jarkom-<vm> resume` |
 | Node hidup tapi tidak terjangkau lewat jaringan lab; konsol VM penuh `e1000 ... Detected Tx Unit Hang` | kartu eth1 macet: `vagrant ssh <vm> -c "sudo ip link set eth1 down; sleep 1; sudo ip link set eth1 up"` (`start.sh` melakukannya otomatis saat menyalakan lab) |
 | `db-recover.yml` berhenti dengan `[FATAL] quorum hilang` | mayoritas anggota DB tidak terlihat, jadi semua tulis dibekukan. Playbook ini memulihkannya sendiri (±2,5 menit), tetapi hanya kalau semua node DB terjangkau; pesannya menyebut node mana yang belum. Nyalakan atau sambungkan node itu, lalu ulangi. Kalau node itu memang tidak akan kembali, pilih sendiri node yang dipercaya: `STOP GROUP_REPLICATION;` di node yang masih ONLINE, lalu `db-recover.yml -e db_recover_primary=<node>` (jalur ini belum diuji dengan node yang benar-benar hilang) |
+| `site.yml` atau `db-restart.yml` berhenti dengan `[FATAL] MySQL tidak di-restart` | ada node DB yang tidak ONLINE, jadi tidak boleh ada lagi yang dimatikan. Layanan tetap jalan dengan pengaturan lama. `db-recover.yml`, lalu ulangi perintahnya |
+| Playbook berhenti saat menunggu satu node DB kembali ONLINE setelah di-restart | node lain belum disentuh. `vagrant ssh <db> -c "sudo tail -n 30 /var/log/mysql/error.log"` menyebut sebabnya. Betulkan pengaturannya di role, lalu `site.yml --tags db` |
 | `status.yml`: `PERINGATAN: binlog dbX rusak` | rekaman perubahan di node itu tidak utuh lagi, biasanya setelah disk laptop penuh. Datanya sendiri masih benar, dan backup diambil dari node lain. Isi ulang node itu: `db-recover.yml -e db_recover_reclone=dbX -e db_recover_reclone_online=true` (±1 menit, layanan tetap jalan), lalu `backup.yml` supaya peringatannya diperbarui. Kalau node itu sedang PRIMARY, playbook menolak; pindahkan dulu primary-nya |
 | `status.yml`: `PERINGATAN: gcs-backup terakhir kali gagal` | `vagrant ssh ctrl -c "sudo journalctl -u gcs-backup -n 30 --no-pager"`. Biasanya cluster DB belum pulih; setelah `db-recover.yml`, jalankan `backup.yml` |
 | `restore.yml` berhenti dengan `[FATAL] pemutaran binlog dihentikan MySQL` | tabel asli tidak tersentuh. Di antara backup dan kejadian itu ada perintah yang tidak bisa diputar ulang (mis. `ALTER TABLE` yang menyebut `gcs.telemetry`). Pilih GTID yang lebih awal, atau pakai isi backup saja: `-e backup=<nama>` (daftar nama: `./scripts/ctrl.sh sudo ls /var/backups/gcs`) |

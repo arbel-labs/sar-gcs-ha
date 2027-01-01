@@ -29,6 +29,11 @@ Penamaan: `fase<N>-<skenario>.<ext>`, misalnya:
 - `fase14-monitoring.md` — grafik dan log dibandingkan dengan matriks, ctrl mati, biaya RAM (analisis); gambarnya
   `fase14-1-garis-waktu.png`; matriks singkat `fase14-matriks.md` (otomatis dari `tests/matriks.py --only
   web,lb-haproxy,db-primary --folder fase14`); data mentah `fase14/` (`ctrl-mati-*.csv` dari `tests/ctrl_mati.sh`)
+- `fase16-akhir.md` — pengaturan MySQL diubah tanpa henti, web4/db4 dengan firewall dan monitoring, semua skenario diukur
+  ulang, asal setiap angka di laporan (analisis); matriks lengkap `fase16-matriks.md` (otomatis dari
+  `tests/matriks.py --folder fase16`); data mentah `fase16/`: per percobaan matriks, `pengaturan-mysql-{sebelum,sesudah}.json`,
+  `restart-buruk.json`, `scaleout.json` (web4/db4 ditambah dan dikeluarkan), `4node/` (gangguan dengan 11 VM), `grafik/`
+  (HAProxy macet dan partisi diulang setelah aturan grafik diperbaiki), `ctrl-mati-*.csv`
 - `uji-matriks.md` dan `uji/` — keluaran bawaan `tests/matriks.py` untuk uji coba, tidak ikut git
 - `screenshot/` — tangkapan layar dashboard, stats HAProxy, terminal
 

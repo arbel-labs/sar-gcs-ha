@@ -1,7 +1,7 @@
 # Roadmap — HA GCS Backend (Jarkom Lanjut)
 
-v10 · 31 Des 2026 · Fase 1–14 selesai dan lulus (bukti di `docs/hasil/`). Fase 15–16 = pengembangan lanjutan:
-beberapa laptop dan dokumentasi akhir.
+v11 · 1 Jan 2027 · Fase 1–14 dan 16 selesai dan lulus (bukti di `docs/hasil/`). Fase 15 (beberapa laptop, opsional)
+dilewati; alasannya ada di bagiannya.
 
 Aturan main: satu fase dianggap selesai kalau semua **Cek lulus** terpenuhi, buktinya disimpan di
 `docs/hasil/`, lalu di-commit. Jangan lompat fase, karena tiap fase berdiri di atas fase sebelumnya.
@@ -32,7 +32,7 @@ Ansible dari VM ctrl. Menambah web4 / db4 = buka komentar 1 baris inventory + 1 
 | 12 | Keamanan: firewall, token drone, HTTPS | role baru `firewall`, `haproxy`, `app/` | 2 sesi |
 | 13 | Dashboard GCS: peta offline, peringatan, performa | `app/`, `scripts/peta.sh`, `tests/layar.mjs` | 2 sesi |
 | 14 | Monitoring + log terpusat | role `monitoring_node`, `monitoring`, `tests/monitoring.py` | 1–2 sesi |
-| 15 | (Opsional) Multi-laptop | `Vagrantfile`, inventory | 1–2 sesi |
+| 15 | (Opsional, dilewati) Multi-laptop | `Vagrantfile`, inventory | – |
 | 16 | Ukur ulang + dokumentasi akhir | `docs/` | 1–2 sesi |
 
 Laporan pengembangan (Fase 8–16): `docs/laporan/Laporan_Pengembangan_HA_GCS.docx`, diperbarui di akhir tiap
@@ -453,25 +453,60 @@ dicatat matriks (selisih paling jauh 2,8 detik), dan 54 catatan Keepalived kedua
 setelah ctrl menyala. Monitoring memakai ±400 MB di ctrl; jumlah RAM semua VM tetap. `site.yml` sesudahnya `changed=0`, `lint.sh`
 lulus. Belum diuji: web4 dan db4 dengan firewall dan monitoring aktif (Fase 16).
 
-## Fase 15 — (Opsional) Multi-laptop
+## Fase 15 — (Opsional) Multi-laptop: dilewati
 
-Tujuan: HA sungguhan, server cadangan ada di mesin fisik lain. Butuh laptop anggota dengan VirtualBox + Vagrant.
+Tujuan: server cadangan ada di mesin fisik lain, supaya satu laptop mati pun layanan tetap jalan.
 
-- [ ] VM dibagi ke 2–3 laptop dalam satu jaringan (bridged), rencana IP tetap.
-- [ ] Uji: cabut daya/kabel satu laptop saat drone mengirim.
+Dilewati (keputusan 2026-12-31). Alasannya:
+
+- Target proyek adalah layanan tetap jalan walau 1 LB, 1 web, atau 1 DB mati. Itu sudah dibuktikan di Fase 3–14, dan
+  caranya tidak bergantung pada berapa laptop yang menjalankan VM-nya.
+- Butuh tiga laptop, bukan dua. Database memutuskan lewat mayoritas (2 dari 3). Dengan dua laptop, salah satunya pasti
+  memegang dua node DB; kalau laptop itu yang mati, laporan tidak bisa disimpan lagi.
+- Butuh jaringan kabel. Lewat Wi-Fi, semua VM harus menumpang alamat kartu Wi-Fi laptopnya, padahal perpindahan VIP
+  mengandalkan pengumuman alamat kartu yang baru.
+- Bergantung pada laptop, waktu, dan tempat anggota lain.
+
+**Batas yang tersisa karena keputusan ini:** kesembilan VM berjalan di satu laptop. Kalau laptop itu mati, semuanya ikut mati,
+termasuk cadangannya, seperti ban serep yang disimpan di mobil yang sama. Yang dibuktikan proyek ini adalah cara server
+saling menggantikan, bukan ketahanan terhadap matinya mesin fisik. Di penerapan nyata, server yang saling menggantikan ditaruh
+di mesin dan sumber listrik yang berbeda; rencana IP, role, dan pengujiannya tetap sama.
+
+Kalau suatu saat dikerjakan:
+
+- [ ] Kartu jaringan lab diganti dari `private_network` ke bridged, rencana IP tetap.
+- [ ] VM dibagi supaya tidak ada laptop yang memegang dua anggota lapisan yang sama: laptop 1 `ctrl lb1 web1 db1` (±3,1 GB),
+  laptop 2 `lb2 web2 db2` (±1,9 GB), laptop 3 `web3 db3` (±1,5 GB).
+- [ ] Uji: cabut daya lalu kabel satu laptop saat drone mengirim.
 
 **Cek lulus:** satu laptop mati → layanan tetap jalan, angka gangguan tercatat.
 
 ## Fase 16 — Ukur ulang dan dokumentasi akhir
 
-- [ ] `matriks.py` lengkap + skenario baru di kondisi akhir; tabel sebelum → sesudah di `docs/hasil/`.
-- [ ] web4 dan db4 dibangun dan diuji dengan firewall dan monitoring aktif (belum pernah sejak Fase 12).
-- [ ] Mengubah pengaturan MySQL me-restart node DB bergiliran, bukan ketiganya sekaligus (handler `Restart mysql`).
-- [ ] README, `catatan-analisis.md`, `CLAUDE.md` diperbarui.
-- [ ] Laporan pengembangan (docx) final.
+Tujuan: semua hasil diukur ulang di kondisi akhir, dan setiap angka di laporan bisa ditelusuri ke berkasnya. Selesai 2027-01-01, bukti:
+`docs/hasil/fase16-akhir.md`.
+
+- [x] Semua skenario gangguan diukur ulang 3× dengan firewall, HTTPS, token, dan monitoring aktif, lalu dibandingkan dengan Fase 7.
+- [x] web4 dan db4 ditambah, diuji, dan dikeluarkan lagi dengan firewall dan monitoring aktif (belum pernah sejak Fase 12).
+- [x] Mengubah pengaturan MySQL me-restart node DB satu demi satu, database utama paling akhir. Dulu ketiganya bersamaan.
+- [x] README, `catatan-analisis.md`, `CLAUDE.md` diperbarui.
+- [x] Laporan pengembangan (docx) final.
 - [ ] Putuskan video: tetap, rekaman tambahan, atau rekam ulang.
 
+```bash
+./scripts/ctrl.sh ansible-playbook playbooks/db-restart.yml   # restart ketiga MySQL, layanan tetap jalan
+./scripts/ctrl.sh python3 /vagrant/tests/matriks.py           # semua skenario 3x (±40 menit)
+./tests/lb_mati_listrik.sh 3 --folder uji
+```
+
 **Cek lulus:** setiap angka di laporan bersumber dari file di `docs/hasil/`.
+
+Hasil: 46 percobaan dari 16 skenario, 7.350 laporan dibuat, 0 hilang, 0 ganda. HAProxy mati: VIP pindah 1,2 detik (Fase 7: 5,6).
+Mengubah pengaturan MySQL tidak lagi menghentikan penyimpanan (dulu 127 dan 132 detik): 0 dari 834 kiriman gagal. web4 dan db4
+ditambahkan sekaligus dengan satu perintah (615 detik, 0 laporan hilang), dan db4 sempat mengambil alih sebagai database utama dalam
+1,1 detik. Grafik dan log dicocokkan dengan 27 percobaan; dua kekurangan yang ditemukan (grafik sempat menampilkan dua database
+utama, baris log yang berulang diringkas) sudah dibetulkan. Belum diuji: mengganti VM database yang rusak total selagi layanan
+berjalan, dan mencabut kabel LAN laptop.
 
 ---
 

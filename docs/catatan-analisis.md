@@ -798,10 +798,46 @@ Bukti dan angka: `docs/hasil/fase13-dashboard.md`.
 - **Program bawaan yang tidak dipakai dimatikan.** Tiga layanan Ubuntu (untuk disk jaringan kantor, modem, dan flashdisk)
   menghabiskan ±50 MB di tiap VM. Di VM 384–512 MB itu lebih dari sepersepuluh RAM-nya.
 
+## Restart bergiliran dan batas proyek (Fase 15–16)
+
+- **Masalahnya: mengubah satu pengaturan mematikan semua database.** MySQL harus di-restart supaya pengaturan barunya
+  berlaku. Ansible mengerjakan ketiga node DB bersamaan, jadi ketiganya di-restart bersamaan juga, dan penyimpanan laporan
+  berhenti ±2 menit. Server cadangan tidak menolong, karena yang mematikan adalah perawatannya sendiri. Analogi: rumah
+  sakit punya tiga genset, lalu teknisi menyervis ketiganya pada jam yang sama.
+- **Sekarang satu demi satu, database utama paling akhir.** Dua node lain selalu hidup, jadi mayoritasnya (2 dari 3) tidak
+  pernah hilang. Sebelum node terakhir di-restart, tugas database utama diserahkan dulu ke node yang sudah selesai.
+  Hasilnya 0 kiriman gagal. Analogi: kasir menunggu penggantinya duduk di mejanya dulu, baru pergi istirahat.
+- **Kenapa diserahkan, tidak dimatikan saja?** Kalau database utama mati, dua node lain perlu ±1 detik untuk memilih yang baru,
+  dan kiriman di detik itu gagal lalu diulang. Pada penyerahan, transaksi yang sedang berjalan diselesaikan dulu.
+- **Node berikutnya menunggu semua ONLINE.** Tanpa menunggu, node kedua bisa mati saat yang pertama belum kembali. Yang
+  tersisa satu dari tiga: tidak ada mayoritas, dan semua tulis dibekukan.
+- **Kalau keadaannya sudah buruk, restart ditolak.** Satu node sudah mati berarti tidak ada lagi yang boleh dimatikan. Playbook
+  berhenti dengan pesan yang menyebut penyebabnya, dan node yang hidup tidak disentuh.
+- **Salah ketik ketahuan sebelum dipasang.** MySQL diminta memeriksa berkas pengaturannya dulu (`mysqld --validate-config`),
+  sama seperti HAProxy, Keepalived, dan firewall. Nilai yang lolos pemeriksaan tetapi membuat MySQL gagal menyala hanya
+  menjatuhkan satu node cadangan, lalu playbook berhenti di situ.
+- **Kenapa tandanya umur berkas, bukan "berkasnya baru berubah"?** Kalau playbook terputus setelah berkasnya ditulis, run
+  berikutnya melihat berkasnya sudah sama dan mengira tidak ada pekerjaan, padahal MySQL masih memakai pengaturan lama.
+  Membandingkan umur berkas dengan kapan MySQL menyala selalu benar, siapa pun yang mengubahnya dan kapan pun terputusnya.
+- **Grafik pernah menampilkan dua database utama, padahal hanya ada satu.** Database utama yang jaringannya putus lalu tersambung
+  lagi masih mengaku utama selama 2–4 detik, sebelum sadar sudah digantikan. Sekarang grafik memakai suara terbanyak: satu node
+  yang mengaku sendiri kalah dari dua node yang menyebut nama lain. Analogi: ketua kelas yang baru kembali dari ruangan tanpa
+  sinyal masih merasa jadi ketua, padahal yang lain sudah memilih ketua baru. Yang dipercaya adalah kelasnya. Datanya sendiri
+  tidak pernah terancam, karena tulisan lewat node itu butuh persetujuan mayoritas.
+- **Kenapa ini baru ketahuan di akhir?** Fase 14 mencocokkan grafik dengan tiga skenario, dan partisi tidak termasuk. Setelah semua
+  skenario dicocokkan, selisihnya langsung terlihat. Alat pemantau juga harus diuji dengan gangguan sungguhan.
+- **"Kalau laptopnya mati bagaimana?"** Semua ikut mati, karena sembilan server ini disimulasikan di satu laptop. Yang
+  dibuktikan adalah cara server saling menggantikan. Di penerapan nyata, server cadangan ditaruh di mesin dan sumber
+  listrik yang berbeda. Analogi: ban serep di bagasi menolong kalau satu ban bocor, tetapi tidak menolong kalau mobilnya
+  yang hilang.
+- **Kenapa tidak dicoba dengan dua laptop saja?** Database memutuskan dengan mayoritas, 2 dari 3. Kalau tiga node dibagi ke dua
+  laptop, salah satunya memegang dua. Kalau laptop itu yang mati, tersisa satu node, dan satu suara bukan mayoritas. Jadi
+  minimal tiga laptop, dengan jaringan kabel. Rancangannya disimpan di `docs/ROADMAP.md`, bagian Fase 15.
+
 ## Ide pengembangan (kalau ada waktu)
 
-Ide yang sudah dijadwalkan ada di `docs/ROADMAP.md` (Fase 15–16). Sisanya:
-
+- Beberapa laptop, supaya server cadangan ada di mesin yang berbeda. Rancangannya ada di `docs/ROADMAP.md` (Fase 15,
+  dilewati).
 - Kartu jaringan virtio, bukan e1000 emulasi, supaya tidak ada lagi "Tx Unit Hang" setelah VM di-resume. Perlu
   `default_nic_type` untuk semua kartu dan uji ulang urutan nama interface (`eth0` NAT, `eth1` lab).
 
