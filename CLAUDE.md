@@ -16,7 +16,8 @@ ditambah lewat inventory + 1 perintah.
 Fase 1–6 sudah dijalankan di VM dan lulus (bukti di `docs/hasil/`). Lab sudah terbukti bisa dibangun ulang
 dari nol dengan satu `site.yml` tanpa error (±14 menit), dan web4/db4 bisa ditambah/dikeluarkan dengan satu
 perintah. Fase 6 (edge mesh, opsional) memakai VM `edge` terpisah (`autostart: false`). Fase 7: matriks 10 skenario
-sudah diukur (`docs/hasil/fase7-matriks.md`) dan naskah video ada di `docs/naskah-video.md`; laporan Word belum.
+sudah diukur (`docs/hasil/fase7-matriks.md`); laporan Word dan video demo selesai (disimpan lokal, tidak di-push).
+Branch ini (`main-project`) = versi dasar dan tidak dikembangkan lagi; versi lengkap (Fase 8–16) di branch `final-party`.
 Tugas utama: jalankan per fase sesuai `docs/ROADMAP.md`, temukan error, perbaiki di role, verifikasi.
 
 Roadmap, checklist, dan "Cek lulus" tiap fase ada di `docs/ROADMAP.md`. Sebelum membuat rencana,

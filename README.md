@@ -6,6 +6,13 @@ dibangun ulang dari nol dengan `vagrant up` + satu playbook Ansible. Gabungan ma
 - **P8** load balancing infrastruktur · **P9** load balancing wireless mesh (opsional, `edge-mesh/`)
 - **P10** HA load balancer (Keepalived + VIP + HAProxy) + Ansible · **P11** MySQL InnoDB Cluster + Ansible
 
+| Branch | Isi |
+|---|---|
+| `main-project` (yang ini) | versi dasar, Fase 1–7: materi kuliah P8–P11 |
+| [`final-party`](https://github.com/arbel-labs/sar-gcs-ha/tree/final-party) | versi paling lengkap: ditambah failover lebih cepat, tulis tanpa hilang, backup, keamanan, dan monitoring (Fase 8–16) |
+
+Kedua branch memakai nama VM dan alamat IP yang sama, jadi di satu laptop hanya salah satu yang bisa dijalankan.
+
 ![Topologi](docs/topologi.svg)
 
 | Komponen | Isi |
@@ -17,10 +24,10 @@ dibangun ulang dari nol dengan `vagrant up` + satu playbook Ansible. Gabungan ma
 | Aplikasi | Dashboard GCS + API telemetry drone (`app/`) |
 | Uji | distribusi LB, probe downtime, simulator 3 drone, benchmark `ab` (`tests/`) |
 
-Kode ini adalah **starter**: sudah lengkap untuk semua fase dan sudah diuji di luar VM (syntax-check Ansible,
-validasi config HAProxy/Keepalived, app PHP ke MySQL), tapi belum pernah dijalankan di VM sungguhan.
-Jalankan dan sempurnakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md), dibantu Claude Code
-(konteks project ada di [`CLAUDE.md`](CLAUDE.md)).
+**Status:** Fase 1–7 sudah dijalankan di VM dan lulus. Lab bisa dibangun ulang dari nol dengan satu `site.yml` (±14 menit),
+dan web4/db4 ditambah/dikeluarkan dengan satu perintah. Rencana dan syarat lulus tiap fase ada di
+[`docs/ROADMAP.md`](docs/ROADMAP.md), buktinya di [`docs/hasil/`](docs/hasil/); ringkasan 10 skenario gangguan di
+[`docs/hasil/fase7-matriks.md`](docs/hasil/fase7-matriks.md).
 
 ## Prasyarat (laptop Windows)
 
@@ -33,7 +40,8 @@ Jalankan dan sempurnakan per fase mengikuti [`docs/ROADMAP.md`](docs/ROADMAP.md)
 ## Mulai cepat
 
 ```bash
-git init && git add . && git commit -m "starter lab HA"
+git clone -b main-project https://github.com/arbel-labs/sar-gcs-ha.git && cd sar-gcs-ha
+rm ansible/inventory/group_vars/all/vault.yml   # berisi password lab kami (terenkripsi); yang baru dibuat otomatis
 
 vagrant up ctrl          # ctrl duluan: install Ansible, buat SSH key + vault di .lab/
 vagrant up               # node lain (pertama kali lama karena unduh box)

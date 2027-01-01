@@ -1,7 +1,7 @@
 # Roadmap — HA GCS Backend (Jarkom Lanjut)
 
-Draft v2 · 14 Des 2026 · kode starter sudah ada untuk semua fase, tinggal dijalankan dan diverifikasi
-bersama Claude Code di VS Code.
+Versi dasar (branch `main-project`) · Fase 1–7 selesai dan lulus (bukti di `docs/hasil/`). Fase 8–16 ada di branch
+`final-party`.
 
 Aturan main: satu fase dianggap selesai kalau semua **Cek lulus** terpenuhi, buktinya disimpan di
 `docs/hasil/`, lalu di-commit. Jangan lompat fase, karena tiap fase berdiri di atas fase sebelumnya.
@@ -176,10 +176,10 @@ Run kedua `edge-mesh.yml` `changed=0`; mesh terbangun lagi setelah reboot.
 
 - [x] Jalankan ulang matriks skenario di kondisi akhir; semua bukti (output, CSV, screenshot) di `docs/hasil/`.
   Hasil: `docs/hasil/fase7-matriks.md` (otomatis dari `tests/matriks.py`, 3× tiap skenario gangguan).
-- [ ] Laporan (Word) mengikuti struktur & rubrik modul P8/P10: topologi sebelum–sesudah, config HAProxy/Keepalived, inventory & playbook, bukti failover, analisis.
-- [ ] Jawab pertanyaan analisis modul dari `docs/catatan-analisis.md`.
-- [ ] Video demo: VIP failover live, failover primary DB, tambah web4/db4 dengan 1 perintah.
-  Alur rekaman + dialog: `docs/naskah-video.md`.
+- [x] Laporan (Word) mengikuti struktur & rubrik modul P8/P10: topologi sebelum–sesudah, config HAProxy/Keepalived, inventory & playbook, bukti failover, analisis.
+  Versi finalnya disimpan lokal, tidak di-push.
+- [x] Jawab pertanyaan analisis modul dari `docs/catatan-analisis.md` (Bab 5 laporan).
+- [x] Video demo: VIP failover live, failover primary DB, tambah web4/db4 dengan 1 perintah (disimpan lokal).
   Failover bisa dipicu dari dashboard (Panduan → Uji failover, mode Detail menampilkan perintah yang dijalankan).
 
 | # | Skenario | Harapan | Metrik |
