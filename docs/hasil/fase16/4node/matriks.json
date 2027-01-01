@@ -1,0 +1,211 @@
+{
+ "web-r1": {
+  "skenario": "web",
+  "putaran": 1,
+  "mulai": "2027-01-01T22:49:04",
+  "mulai_unix": 1798818544.84,
+  "aksi": "systemctl stop apache2 di web2",
+  "target": "web2",
+  "primary_baru": null,
+  "pemegang_vip": null,
+  "terpotong": null,
+  "dihapus": null,
+  "db_online_min": null,
+  "waktu": {
+   "web_down_s": 5.45,
+   "web_up_s": 4.02
+  },
+  "baca": {
+   "gagal": {
+    "total": 76,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 45,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 48,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 27,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 75,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 0,
+   "sudah_ada": 0,
+   "terlama_s": 0.23
+  },
+  "per_web": {
+   "web2": 14,
+   "web3": 37,
+   "web4": 38,
+   "web1": 32
+  },
+  "per_lb": {
+   "lb1": 121
+  },
+  "per_db": {
+   "db1": 75
+  },
+  "t_aksi": 5.0,
+  "t_pulih": 10.45,
+  "jurnal": [],
+  "csv": [
+   "web-r1-baca.csv",
+   "web-r1-tulis.csv"
+  ]
+ },
+ "db-primary-r1": {
+  "skenario": "db-primary",
+  "putaran": 1,
+  "mulai": "2027-01-01T22:49:33",
+  "mulai_unix": 1798818573.49,
+  "aksi": "systemctl stop mysql di db1 (primary)",
+  "target": "db1",
+  "primary_baru": "db4",
+  "pemegang_vip": null,
+  "terpotong": null,
+  "dihapus": null,
+  "db_online_min": null,
+  "waktu": {
+   "primary_baru_s": 1.07,
+   "shutdown_s": 63.92,
+   "rejoin_s": 15.25
+  },
+  "baca": {
+   "gagal": {
+    "total": 357,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 100,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 222,
+    "gagal": 3,
+    "gangguan_s": 2.0
+   },
+   "pulih": {
+    "total": 57,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 276,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 3,
+   "sudah_ada": 0,
+   "terlama_s": 2.5
+  },
+  "per_web": {
+   "web1": 113,
+   "web3": 118,
+   "web4": 111,
+   "web2": 115
+  },
+  "per_lb": {
+   "lb1": 457
+  },
+  "per_db": {
+   "db1": 15,
+   "db4": 261
+  },
+  "t_aksi": 5.07,
+  "t_pulih": 66.92,
+  "jurnal": [],
+  "csv": [
+   "db-primary-r1-baca.csv",
+   "db-primary-r1-tulis.csv"
+  ]
+ },
+ "db-bergilir-r1": {
+  "skenario": "db-bergilir",
+  "putaran": 1,
+  "mulai": "2027-01-01T22:51:07",
+  "mulai_unix": 1798818667.23,
+  "aksi": "db-restart.yml",
+  "target": "db1+db2+db3+db4",
+  "primary_baru": "db1",
+  "pemegang_vip": null,
+  "terpotong": null,
+  "dihapus": null,
+  "db_online_min": 3,
+  "waktu": {
+   "bergilir_s": 95.22
+  },
+  "baca": {
+   "gagal": {
+    "total": 523,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 0,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 315,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 0,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 315,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 0,
+   "sudah_ada": 0,
+   "terlama_s": 0.87
+  },
+  "per_web": {
+   "web1": 133,
+   "web3": 140,
+   "web2": 127,
+   "web4": 123
+  },
+  "per_lb": {
+   "lb1": 523
+  },
+  "per_db": {
+   "db4": 246,
+   "db1": 69
+  },
+  "t_aksi": 5.0,
+  "t_pulih": null,
+  "jurnal": [],
+  "csv": [
+   "db-bergilir-r1-baca.csv",
+   "db-bergilir-r1-tulis.csv"
+  ]
+ }
+}

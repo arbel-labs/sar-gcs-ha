@@ -1,0 +1,60 @@
+[
+ {
+  "lulus": true,
+  "teks": "pengaturan salah ketik ditolak sebelum dipasang, tidak ada MySQL yang di-restart (23 s): Unknown suffix 's' used for variable 'innodb-buffer-pool-size' (value 'salah')."
+ },
+ {
+  "lulus": true,
+  "teks": "berkas pengaturannya tetap yang lama di ketiga node: {'innodb_buffer_pool_size  = 128M'}"
+ },
+ {
+  "lulus": true,
+  "teks": "MySQL db2 mati: restart bergiliran ditolak, dua node lain tidak disentuh (37 s): [FATAL] MySQL tidak di-restart: 2 dari 3 anggota ONLINE, padahal semua anggota (minimal 3) harus ONLINE. Pengaturan yang berubah sudah tertulis tetapi belum berlaku. Jalankan playbooks/db-recover.yml, lalu ulangi perintah ini.'"
+ },
+ {
+  "lulus": true,
+  "teks": "db2 gagal menyala: playbook berhenti di situ (17 s); db1 dan db3 tetap ONLINE dan tidak disentuh, primary tetap db1",
+  "tahap": [
+   94.61471843719482
+  ]
+ },
+ {
+  "lulus": true,
+  "teks": "berkas ditulis tanpa langkah di ctrl: tidak ada yang di-restart, ketiga node melapor menunggu giliran (29 s)"
+ },
+ {
+  "lulus": true,
+  "teks": "run berikutnya, berkasnya sudah sama, tetap me-restart ketiganya bergiliran: db2, db3, db1 (122 s)"
+ },
+ {
+  "lulus": true,
+  "teks": "pengaturan dikembalikan (125 s)"
+ },
+ {
+  "lulus": true,
+  "teks": "run terakhir changed=0 (61 s)"
+ },
+ {
+  "lulus": true,
+  "teks": "selama 451 s: baca gagal 0/2227, percobaan tulis gagal 0/1353, jeda tulis [] s; laporan dibuat 1353, hilang 0, ganda 0, dikirim ulang 0 (sudah tersimpan 3), paling lama 1.42 s, isi + GTID semua node DB sama",
+  "baca": {
+   "total": 2227,
+   "gagal": 0,
+   "gangguan_s": 0
+  },
+  "tulis": {
+   "total": 1353,
+   "gagal": 0,
+   "gangguan_s": 0
+  },
+  "laporan": {
+   "dibuat": 1353,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 0,
+   "sudah_ada": 3,
+   "terlama_s": 1.42
+  }
+ }
+]

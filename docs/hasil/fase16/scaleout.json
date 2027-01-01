@@ -1,0 +1,113 @@
+{
+ "tanggal": "2027-01-01",
+ "tambah": {
+  "vagrant_up_s": 109,
+  "site_s": 615,
+  "baca": "2 / 3539",
+  "tulis": "22 / 2227",
+  "laporan": 2205,
+  "terlama_s": 7.88,
+  "mulai": "22:31:09",
+  "selesai": "22:43:23",
+  "hilang": 0,
+  "ganda": 0
+ },
+ "site_kedua": {
+  "lama_s": 288,
+  "changed": 0,
+  "node": 11
+ },
+ "keluar": {
+  "playbook_s": 281,
+  "baca": "0 / 1836",
+  "tulis": "0 / 1122",
+  "laporan": 1122,
+  "terlama_s": 2.291,
+  "mulai": "22:58:07",
+  "selesai": "23:04:20",
+  "hilang": 0,
+  "ganda": 0
+ },
+ "saat_4_node": {
+  "web-r1": {
+   "waktu": {
+    "web_down_s": 5.45,
+    "web_up_s": 4.02
+   },
+   "primary_baru": null,
+   "db_online_min": null,
+   "laporan": {
+    "dibuat": 75,
+    "hilang": 0,
+    "ganda": 0,
+    "node_sama": true,
+    "kirim_ulang": 0,
+    "sudah_ada": 0,
+    "terlama_s": 0.23
+   },
+   "per_web": {
+    "web2": 14,
+    "web3": 37,
+    "web4": 38,
+    "web1": 32
+   },
+   "per_db": {
+    "db1": 75
+   }
+  },
+  "db-primary-r1": {
+   "waktu": {
+    "primary_baru_s": 1.07,
+    "shutdown_s": 63.92,
+    "rejoin_s": 15.25
+   },
+   "primary_baru": "db4",
+   "db_online_min": null,
+   "laporan": {
+    "dibuat": 276,
+    "hilang": 0,
+    "ganda": 0,
+    "node_sama": true,
+    "kirim_ulang": 3,
+    "sudah_ada": 0,
+    "terlama_s": 2.5
+   },
+   "per_web": {
+    "web1": 113,
+    "web3": 118,
+    "web4": 111,
+    "web2": 115
+   },
+   "per_db": {
+    "db1": 15,
+    "db4": 261
+   }
+  },
+  "db-bergilir-r1": {
+   "waktu": {
+    "bergilir_s": 95.22
+   },
+   "primary_baru": "db1",
+   "db_online_min": 3,
+   "laporan": {
+    "dibuat": 315,
+    "hilang": 0,
+    "ganda": 0,
+    "node_sama": true,
+    "kirim_ulang": 0,
+    "sudah_ada": 0,
+    "terlama_s": 0.87
+   },
+   "per_web": {
+    "web1": 133,
+    "web3": 140,
+    "web2": 127,
+    "web4": 123
+   },
+   "per_db": {
+    "db4": 246,
+    "db1": 69
+   }
+  }
+ }
+}

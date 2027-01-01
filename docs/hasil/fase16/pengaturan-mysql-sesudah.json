@@ -1,0 +1,236 @@
+[
+ {
+  "putaran": 1,
+  "mulai": "2026-12-31T08:10:36",
+  "rc": 0,
+  "lama_playbook_s": 131.1,
+  "node_online_paling_sedikit": 2,
+  "baca": {
+   "total": 698,
+   "gagal": 0,
+   "gangguan_s": 0
+  },
+  "tulis": {
+   "total": 423,
+   "gagal": 0,
+   "gangguan_s": 0
+  },
+  "jeda_tulis_s": [],
+  "laporan": {
+   "dibuat": 423,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 0,
+   "sudah_ada": 3,
+   "terlama_s": 1.93
+  },
+  "keadaan_db": [
+   [
+    0.1,
+    true,
+    "db1",
+    [
+     "db1",
+     "db2",
+     "db3"
+    ]
+   ],
+   [
+    47.4,
+    true,
+    "db1",
+    [
+     "db1",
+     "db3"
+    ]
+   ],
+   [
+    66.5,
+    true,
+    "db1",
+    [
+     "db1",
+     "db2",
+     "db3"
+    ]
+   ],
+   [
+    68.5,
+    true,
+    "db1",
+    [
+     "db1",
+     "db2"
+    ]
+   ],
+   [
+    84.0,
+    true,
+    "db1",
+    [
+     "db1",
+     "db2",
+     "db3"
+    ]
+   ],
+   [
+    86.2,
+    true,
+    "db2",
+    [
+     "db1",
+     "db2",
+     "db3"
+    ]
+   ],
+   [
+    89.0,
+    true,
+    "db2",
+    [
+     "db2",
+     "db3"
+    ]
+   ],
+   [
+    108.9,
+    true,
+    "db2",
+    [
+     "db1",
+     "db2",
+     "db3"
+    ]
+   ]
+  ],
+  "changed": {
+   "ctrl": 4,
+   "db1": 1,
+   "db2": 1,
+   "db3": 1,
+   "lb1": 0,
+   "lb2": 0,
+   "web1": 0,
+   "web2": 0,
+   "web3": 0
+  }
+ },
+ {
+  "putaran": 2,
+  "mulai": "2026-12-31T08:12:58",
+  "rc": 0,
+  "lama_playbook_s": 127.3,
+  "node_online_paling_sedikit": 2,
+  "baca": {
+   "total": 678,
+   "gagal": 0,
+   "gangguan_s": 0
+  },
+  "tulis": {
+   "total": 411,
+   "gagal": 0,
+   "gangguan_s": 0
+  },
+  "jeda_tulis_s": [],
+  "laporan": {
+   "dibuat": 411,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 0,
+   "sudah_ada": 0,
+   "terlama_s": 0.72
+  },
+  "keadaan_db": [
+   [
+    0.1,
+    true,
+    "db2",
+    [
+     "db1",
+     "db2",
+     "db3"
+    ]
+   ],
+   [
+    52.0,
+    true,
+    "db2",
+    [
+     "db2",
+     "db3"
+    ]
+   ],
+   [
+    67.0,
+    true,
+    "db2",
+    [
+     "db1",
+     "db2",
+     "db3"
+    ]
+   ],
+   [
+    68.7,
+    true,
+    "db2",
+    [
+     "db1",
+     "db2"
+    ]
+   ],
+   [
+    84.9,
+    true,
+    "db2",
+    [
+     "db1",
+     "db2",
+     "db3"
+    ]
+   ],
+   [
+    89.0,
+    true,
+    "db1",
+    [
+     "db1",
+     "db2",
+     "db3"
+    ]
+   ],
+   [
+    90.7,
+    true,
+    "db1",
+    [
+     "db1",
+     "db3"
+    ]
+   ],
+   [
+    105.1,
+    true,
+    "db1",
+    [
+     "db1",
+     "db2",
+     "db3"
+    ]
+   ]
+  ],
+  "changed": {
+   "ctrl": 4,
+   "db1": 1,
+   "db2": 1,
+   "db3": 1,
+   "lb1": 0,
+   "lb2": 0,
+   "web1": 0,
+   "web2": 0,
+   "web3": 0
+  }
+ }
+]

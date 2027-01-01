@@ -1,0 +1,173 @@
+[
+ {
+  "putaran": 1,
+  "mulai": "2026-12-31T08:01:34",
+  "rc": 0,
+  "lama_playbook_s": 211.8,
+  "node_online_paling_sedikit": 0,
+  "baca": {
+   "total": 1093,
+   "gagal": 0,
+   "gangguan_s": 0
+  },
+  "tulis": {
+   "total": 966,
+   "gagal": 300,
+   "gangguan_s": 127.0
+  },
+  "jeda_tulis_s": [
+   127.0
+  ],
+  "laporan": {
+   "dibuat": 666,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 300,
+   "sudah_ada": 3,
+   "terlama_s": 128.54
+  },
+  "keadaan_db": [
+   [
+    0.1,
+    true,
+    "db1",
+    [
+     "db1",
+     "db2",
+     "db3"
+    ]
+   ],
+   [
+    37.9,
+    false,
+    null,
+    []
+   ],
+   [
+    163.2,
+    true,
+    "db1",
+    [
+     "db1"
+    ]
+   ],
+   [
+    169.8,
+    true,
+    "db1",
+    [
+     "db1",
+     "db2"
+    ]
+   ],
+   [
+    177.3,
+    true,
+    "db1",
+    [
+     "db1",
+     "db2",
+     "db3"
+    ]
+   ]
+  ],
+  "changed": {
+   "ctrl": 1,
+   "db1": 2,
+   "db2": 2,
+   "db3": 2,
+   "lb1": 0,
+   "lb2": 0,
+   "web1": 0,
+   "web2": 0,
+   "web3": 0
+  }
+ },
+ {
+  "putaran": 2,
+  "mulai": "2026-12-31T08:05:17",
+  "rc": 0,
+  "lama_playbook_s": 216.9,
+  "node_online_paling_sedikit": 0,
+  "baca": {
+   "total": 1124,
+   "gagal": 0,
+   "gangguan_s": 0
+  },
+  "tulis": {
+   "total": 988,
+   "gagal": 307,
+   "gangguan_s": 132.0
+  },
+  "jeda_tulis_s": [
+   130.0,
+   2.0
+  ],
+  "laporan": {
+   "dibuat": 681,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 307,
+   "sudah_ada": 6,
+   "terlama_s": 131.07
+  },
+  "keadaan_db": [
+   [
+    0.1,
+    true,
+    "db1",
+    [
+     "db1",
+     "db2",
+     "db3"
+    ]
+   ],
+   [
+    41.8,
+    false,
+    null,
+    []
+   ],
+   [
+    169.2,
+    true,
+    "db1",
+    [
+     "db1"
+    ]
+   ],
+   [
+    174.7,
+    true,
+    "db1",
+    [
+     "db1",
+     "db2"
+    ]
+   ],
+   [
+    183.4,
+    true,
+    "db1",
+    [
+     "db1",
+     "db2",
+     "db3"
+    ]
+   ]
+  ],
+  "changed": {
+   "ctrl": 1,
+   "db1": 2,
+   "db2": 2,
+   "db3": 2,
+   "lb1": 0,
+   "lb2": 0,
+   "web1": 0,
+   "web2": 0,
+   "web3": 0
+  }
+ }
+]

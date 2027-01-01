@@ -1,0 +1,503 @@
+{
+ "lb-macet-r1": {
+  "skenario": "lb-macet",
+  "putaran": 1,
+  "mulai": "2027-01-01T23:35:38",
+  "mulai_unix": 1798821338.81,
+  "aksi": "kill -STOP haproxy (dibekukan) di lb1",
+  "target": "lb1",
+  "primary_baru": null,
+  "pemegang_vip": [
+   "lb2"
+  ],
+  "terpotong": null,
+  "dihapus": null,
+  "db_online_min": null,
+  "waktu": {
+   "vip_pindah_s": 9.95,
+   "vip_kembali_s": 5.54,
+   "lb1_lepas_s": 7.75,
+   "lb2_master_s": 7.75,
+   "lb1_master_s": 5.16
+  },
+  "baca": {
+   "gagal": {
+    "total": 67,
+    "gagal": 8,
+    "gangguan_s": 8.05
+   },
+   "pulih": {
+    "total": 52,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 72,
+    "gagal": 12,
+    "gangguan_s": 8.0
+   },
+   "pulih": {
+    "total": 33,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 93,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 12,
+   "sudah_ada": 0,
+   "terlama_s": 8.16
+  },
+  "per_web": {
+   "web1": 36,
+   "web2": 40,
+   "web3": 35
+  },
+  "per_lb": {
+   "lb1": 51,
+   "lb2": 60
+  },
+  "per_db": {
+   "db1": 93
+  },
+  "t_aksi": 5.0,
+  "t_pulih": 15.04,
+  "jurnal": [
+   "+2.31 lb1: Script `chk_haproxy` now returning 28",
+   "+4.30 lb1: (VI_WEB) Changing effective priority from 150 to 90",
+   "+5.14 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+6.14 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+7.14 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+7.75 lb2: (VI_WEB) Entering MASTER STATE",
+   "+7.75 lb1: (VI_WEB) Master received advert from 192.168.10.12 with higher priority 100, ours 90",
+   "+7.75 lb1: (VI_WEB) Entering BACKUP STATE",
+   "+7.77 lb2: (VI_WEB) Received advert from 192.168.10.11 with lower priority 90, ours 100, forcing new election",
+   "+15.32 lb1: Script `chk_haproxy` now returning 0",
+   "+17.32 lb1: (VI_WEB) Changing effective priority from 90 to 150",
+   "+17.79 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+18.79 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+19.79 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+20.20 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+20.20 lb2: (VI_WEB) Entering BACKUP STATE",
+   "+20.21 lb1: (VI_WEB) Entering MASTER STATE",
+   "+20.21 lb1: (VI_WEB) Received advert from 192.168.10.12 with lower priority 100, ours 150, forcing new election"
+  ],
+  "csv": [
+   "lb-macet-r1-baca.csv",
+   "lb-macet-r1-tulis.csv"
+  ]
+ },
+ "db-partisi-r1": {
+  "skenario": "db-partisi",
+  "putaran": 1,
+  "mulai": "2027-01-01T23:36:11",
+  "mulai_unix": 1798821371.69,
+  "aksi": "jaringan db1 (primary) ke dua node DB lain diputus",
+  "target": "db1",
+  "primary_baru": "db3",
+  "pemegang_vip": null,
+  "terpotong": {
+   "anggota_online_terlihat": "1 dari 3",
+   "tulis_dicoba": 18,
+   "tulis_diterima": 0,
+   "baris_tersisa": 0
+  },
+  "dihapus": null,
+  "db_online_min": null,
+  "waktu": {
+   "primary_baru_s": 22.36,
+   "rejoin_s": 17.41
+  },
+  "baca": {
+   "gagal": {
+    "total": 162,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 112,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 147,
+    "gagal": 45,
+    "gangguan_s": 21.0
+   },
+   "pulih": {
+    "total": 63,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 165,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 45,
+   "sudah_ada": 0,
+   "terlama_s": 21.48
+  },
+  "per_web": {
+   "web3": 93,
+   "web1": 93,
+   "web2": 88
+  },
+  "per_lb": {
+   "lb1": 274
+  },
+  "per_db": {
+   "db1": 18,
+   "db3": 147
+  },
+  "t_aksi": 5.24,
+  "t_pulih": 27.41,
+  "jurnal": [],
+  "csv": [
+   "db-partisi-r1-baca.csv",
+   "db-partisi-r1-tulis.csv"
+  ]
+ },
+ "lb-macet-r2": {
+  "skenario": "lb-macet",
+  "putaran": 2,
+  "mulai": "2027-01-01T23:37:07",
+  "mulai_unix": 1798821427.7,
+  "aksi": "kill -STOP haproxy (dibekukan) di lb1",
+  "target": "lb1",
+  "primary_baru": null,
+  "pemegang_vip": [
+   "lb2"
+  ],
+  "terpotong": null,
+  "dihapus": null,
+  "db_online_min": null,
+  "waktu": {
+   "vip_pindah_s": 8.13,
+   "vip_kembali_s": 4.48,
+   "lb1_lepas_s": 7.06,
+   "lb2_master_s": 7.06,
+   "lb1_master_s": 4.29
+  },
+  "baca": {
+   "gagal": {
+    "total": 62,
+    "gagal": 7,
+    "gangguan_s": 7.04
+   },
+   "pulih": {
+    "total": 47,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 69,
+    "gagal": 12,
+    "gangguan_s": 8.0
+   },
+   "pulih": {
+    "total": 27,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 84,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 12,
+   "sudah_ada": 0,
+   "terlama_s": 8.14
+  },
+  "per_web": {
+   "web1": 36,
+   "web2": 31,
+   "web3": 35
+  },
+  "per_lb": {
+   "lb1": 51,
+   "lb2": 51
+  },
+  "per_db": {
+   "db3": 84
+  },
+  "t_aksi": 5.0,
+  "t_pulih": 13.21,
+  "jurnal": [
+   "+1.47 lb1: Script `chk_haproxy` now returning 28",
+   "+3.47 lb1: (VI_WEB) Changing effective priority from 150 to 90",
+   "+4.45 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+5.45 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+6.45 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+7.06 lb2: (VI_WEB) Entering MASTER STATE",
+   "+7.06 lb1: (VI_WEB) Master received advert from 192.168.10.12 with higher priority 100, ours 90",
+   "+7.06 lb1: (VI_WEB) Entering BACKUP STATE",
+   "+7.06 lb2: (VI_WEB) Received advert from 192.168.10.11 with lower priority 90, ours 100, forcing new election",
+   "+13.29 lb1: Script `chk_haproxy` now returning 0",
+   "+14.48 lb1: (VI_WEB) Changing effective priority from 90 to 150",
+   "+15.09 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+16.09 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+17.09 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+17.50 lb1: (VI_WEB) Entering MASTER STATE",
+   "+17.50 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+17.50 lb2: (VI_WEB) Entering BACKUP STATE",
+   "+17.50 lb1: (VI_WEB) Received advert from 192.168.10.12 with lower priority 100, ours 150, forcing new election"
+  ],
+  "csv": [
+   "lb-macet-r2-baca.csv",
+   "lb-macet-r2-tulis.csv"
+  ]
+ },
+ "db-partisi-r2": {
+  "skenario": "db-partisi",
+  "putaran": 2,
+  "mulai": "2027-01-01T23:37:36",
+  "mulai_unix": 1798821456.31,
+  "aksi": "jaringan db3 (primary) ke dua node DB lain diputus",
+  "target": "db3",
+  "primary_baru": "db1",
+  "pemegang_vip": null,
+  "terpotong": {
+   "anggota_online_terlihat": "1 dari 3",
+   "tulis_dicoba": 18,
+   "tulis_diterima": 0,
+   "baris_tersisa": 0
+  },
+  "dihapus": null,
+  "db_online_min": null,
+  "waktu": {
+   "primary_baru_s": 21.88,
+   "rejoin_s": 9.64
+  },
+  "baca": {
+   "gagal": {
+    "total": 159,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 74,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 144,
+    "gagal": 45,
+    "gangguan_s": 22.0
+   },
+   "pulih": {
+    "total": 42,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 141,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 45,
+   "sudah_ada": 0,
+   "terlama_s": 22.5
+  },
+  "per_web": {
+   "web1": 72,
+   "web2": 81,
+   "web3": 80
+  },
+  "per_lb": {
+   "lb1": 233
+  },
+  "per_db": {
+   "db3": 15,
+   "db1": 126
+  },
+  "t_aksi": 5.2,
+  "t_pulih": 26.93,
+  "jurnal": [],
+  "csv": [
+   "db-partisi-r2-baca.csv",
+   "db-partisi-r2-tulis.csv"
+  ]
+ },
+ "lb-macet-r3": {
+  "skenario": "lb-macet",
+  "putaran": 3,
+  "mulai": "2027-01-01T23:38:24",
+  "mulai_unix": 1798821504.17,
+  "aksi": "kill -STOP haproxy (dibekukan) di lb1",
+  "target": "lb1",
+  "primary_baru": null,
+  "pemegang_vip": [
+   "lb2"
+  ],
+  "terpotong": null,
+  "dihapus": null,
+  "db_online_min": null,
+  "waktu": {
+   "vip_pindah_s": 8.15,
+   "vip_kembali_s": 6.14,
+   "lb1_lepas_s": 5.74,
+   "lb2_master_s": 5.74,
+   "lb1_master_s": 5.96
+  },
+  "baca": {
+   "gagal": {
+    "total": 66,
+    "gagal": 6,
+    "gangguan_s": 6.03
+   },
+   "pulih": {
+    "total": 51,
+    "gagal": 1,
+    "gangguan_s": 1.01
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 66,
+    "gagal": 9,
+    "gangguan_s": 6.0
+   },
+   "pulih": {
+    "total": 33,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 90,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 9,
+   "sudah_ada": 0,
+   "terlama_s": 6.13
+  },
+  "per_web": {
+   "web2": 40,
+   "web3": 36,
+   "web1": 34
+  },
+  "per_lb": {
+   "lb1": 45,
+   "lb2": 65
+  },
+  "per_db": {
+   "db1": 90
+  },
+  "t_aksi": 5.0,
+  "t_pulih": 13.22,
+  "jurnal": [
+   "+1.06 lb1: Script `chk_haproxy` now returning 28",
+   "+3.06 lb1: (VI_WEB) Changing effective priority from 150 to 90",
+   "+3.13 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+4.13 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+5.13 lb2: (VI_WEB) received lower priority (90) advert from 192.168.10.11 - discarding",
+   "+5.74 lb2: (VI_WEB) Entering MASTER STATE",
+   "+5.74 lb1: (VI_WEB) Master received advert from 192.168.10.12 with higher priority 100, ours 90",
+   "+5.74 lb1: (VI_WEB) Entering BACKUP STATE",
+   "+5.74 lb2: (VI_WEB) Received advert from 192.168.10.11 with lower priority 90, ours 100, forcing new election",
+   "+14.06 lb1: Script `chk_haproxy` now returning 0",
+   "+16.06 lb1: (VI_WEB) Changing effective priority from 90 to 150",
+   "+16.76 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+17.77 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+18.77 lb1: (VI_WEB) received lower priority (100) advert from 192.168.10.12 - discarding",
+   "+19.18 lb1: (VI_WEB) Entering MASTER STATE",
+   "+19.18 lb2: (VI_WEB) Master received advert from 192.168.10.11 with higher priority 150, ours 100",
+   "+19.18 lb2: (VI_WEB) Entering BACKUP STATE",
+   "+19.18 lb1: (VI_WEB) Received advert from 192.168.10.12 with lower priority 100, ours 150, forcing new election"
+  ],
+  "csv": [
+   "lb-macet-r3-baca.csv",
+   "lb-macet-r3-tulis.csv"
+  ]
+ },
+ "db-partisi-r3": {
+  "skenario": "db-partisi",
+  "putaran": 3,
+  "mulai": "2027-01-01T23:38:54",
+  "mulai_unix": 1798821534.34,
+  "aksi": "jaringan db1 (primary) ke dua node DB lain diputus",
+  "target": "db1",
+  "primary_baru": "db3",
+  "pemegang_vip": null,
+  "terpotong": {
+   "anggota_online_terlihat": "1 dari 3",
+   "tulis_dicoba": 18,
+   "tulis_diterima": 0,
+   "baris_tersisa": 0
+  },
+  "dihapus": null,
+  "db_online_min": null,
+  "waktu": {
+   "primary_baru_s": 20.96,
+   "rejoin_s": 12.48
+  },
+  "baca": {
+   "gagal": {
+    "total": 155,
+    "gagal": 0,
+    "gangguan_s": 0
+   },
+   "pulih": {
+    "total": 87,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "tulis": {
+   "gagal": {
+    "total": 139,
+    "gagal": 43,
+    "gangguan_s": 22.0
+   },
+   "pulih": {
+    "total": 51,
+    "gagal": 0,
+    "gangguan_s": 0
+   }
+  },
+  "laporan": {
+   "dibuat": 147,
+   "hilang": 0,
+   "ganda": 0,
+   "node_sama": true,
+   "kirim_ulang": 43,
+   "sudah_ada": 0,
+   "terlama_s": 21.92
+  },
+  "per_web": {
+   "web3": 86,
+   "web1": 77,
+   "web2": 79
+  },
+  "per_lb": {
+   "lb1": 242
+  },
+  "per_db": {
+   "db1": 15,
+   "db3": 132
+  },
+  "t_aksi": 5.24,
+  "t_pulih": 26.01,
+  "jurnal": [],
+  "csv": [
+   "db-partisi-r3-baca.csv",
+   "db-partisi-r3-tulis.csv"
+  ]
+ }
+}
