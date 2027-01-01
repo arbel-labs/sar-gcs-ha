@@ -16,6 +16,7 @@ JUDUL = {  # urutan di sini = urutan baris tabel
     'db-primary': 'Primary DB mati',
     'db-partisi': 'Primary DB terputus dari dua node DB lain',
     'db-quorum': 'Quorum DB hilang (jaringan putus, satu MySQL crash, satu macet)',
+    'db-bergilir': 'Ketiga node DB di-restart bergiliran (`db-restart.yml`)',
     'gabungan': 'Keepalived lb1 + primary DB mati bersamaan',
     'salah-hapus': 'Salah hapus: laporan drone dihapus di primary DB',
 }
@@ -23,7 +24,7 @@ JUDUL = {  # urutan di sini = urutan baris tabel
 RUSAK = (('client pindah ke lb2', 'vip_pindah_s'), ('web2 DOWN di HAProxy', 'web_down_s'),
          ('primary baru', 'primary_baru_s'), ('dua LB memegang VIP', 'dua_master_s'),
          ('lb1 melepas VIP', 'lb1_lepas_s'), ('lb2 MASTER', 'lb2_master_s'), ('mysqld berhenti', 'shutdown_s'),
-         ('quorum hilang', 'quorum_hilang_s'))
+         ('quorum hilang', 'quorum_hilang_s'), ('ketiganya selesai di-restart', 'bergilir_s'))
 PULIH = (('client kembali ke lb1', 'vip_kembali_s'), ('web2 UP', 'web_up_s'), ('DB ONLINE lagi', 'rejoin_s'),
          ('lb1 MASTER lagi', 'lb1_master_s'), ('semua DB ONLINE lagi lewat db-recover.yml', 'cluster_pulih_s'),
          ('laporan kembali lewat restore.yml', 'baris_kembali_s'))
@@ -194,6 +195,11 @@ nomor unik, kiriman ulangnya akan menjadi data ganda.
 Selama primary terpotong dari dua node lain, node itu terus dicoba ditulisi langsung (bukan lewat VIP):
 
 {tabel_terpotong(terpotong)}"""
+    if by.get('db-bergilir'):
+        md += f"""
+Selama restart bergiliran, node DB yang ONLINE paling sedikit {min(t['db_online_min'] for t in by['db-bergilir'])} dari 3
+(mayoritas butuh 2).
+"""
     if by.get('salah-hapus'):
         md += f"""
 Laporan yang sengaja dihapus di primary (langsung tersalin ke semua node), lalu dikembalikan `restore.yml` dari backup

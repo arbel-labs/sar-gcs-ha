@@ -40,6 +40,7 @@ import tempfile
 import time
 import urllib.request
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -119,6 +120,12 @@ def aksi(ip, skrip):
 
 def systemctl(ip, verb, unit, wait=True):
     return di_node(ip, f'systemctl {verb} {unit}', wait)
+
+
+def playbook(*argumen):
+    """Jalankan playbook di ctrl, sama seperti yang dilakukan orang lewat scripts/ctrl.sh."""
+    return subprocess.run(['ansible-playbook', *argumen], cwd=ROOT / 'ansible', capture_output=True, text=True, timeout=900,
+                          env={**os.environ, 'ANSIBLE_CONFIG': str(ROOT / 'ansible' / 'ansible.cfg')}, check=False)
 
 
 def sql(inv, node, perintah):
@@ -611,9 +618,7 @@ def sk_quorum(inv, args):
     t_r = time.time()
     for h in inv['dbs']:
         aksi(inv['ip'][h], SAMBUNG_DB)
-    r = subprocess.run(['ansible-playbook', 'playbooks/db-recover.yml'], cwd=ROOT / 'ansible', capture_output=True,
-                       env={**os.environ, 'ANSIBLE_CONFIG': str(ROOT / 'ansible' / 'ansible.cfg')}, text=True,
-                       timeout=900, check=False)
+    r = playbook('playbooks/db-recover.yml')
     if r.returncode or '[CHANGED] quorum hilang' not in r.stdout:
         raise RuntimeError(f'db-recover.yml rc {r.returncode}: {r.stdout[-1500:]}')
     back, _ = watch(inv, {'online': lambda s: all(member(s, h).get('state') == 'ONLINE' for h in inv['dbs'])}, 120,
@@ -622,6 +627,24 @@ def sk_quorum(inv, args):
     return {'aksi': f'jaringan antar node DB diputus, MySQL {crash} di-kill -9, MySQL {macet} dibekukan; lalu '
                     'db-recover.yml', 'target': '+'.join(inv['dbs']), 't_aksi': t_a, 't_pulih': t_r,
             'waktu': {'quorum_hilang_s': t_beku - t_a, 'cluster_pulih_s': back['online'] - t_r}}
+
+
+def sk_bergilir(inv, args):
+    """MySQL di ketiga node DB di-restart satu demi satu oleh db-restart.yml, seperti saat pengaturan atau paketnya
+    diperbarui. Jumlah node ONLINE dicatat terus: tidak boleh kurang dari 2, supaya cluster selalu punya mayoritas."""
+    t_a, paling_sedikit = time.time(), len(inv['dbs'])
+    with ThreadPoolExecutor(1) as kerja:
+        tugas = kerja.submit(playbook, 'playbooks/db-restart.yml')
+        while not tugas.done():
+            s = status(inv)
+            if s and s['db'].get('ok'):
+                paling_sedikit = min(paling_sedikit, sum(m['state'] == 'ONLINE' for m in s['db']['members']))
+            time.sleep(0.3)
+    t_selesai, r = time.time(), tugas.result()
+    if r.returncode:
+        raise RuntimeError(f'db-restart.yml rc {r.returncode}: {r.stdout[-1500:]}')
+    return {'aksi': 'db-restart.yml', 'target': '+'.join(inv['dbs']), 'primary_baru': fresh_status(inv)['db']['primary'],
+            't_aksi': t_a, 't_pulih': None, 'db_online_min': paling_sedikit, 'waktu': {'bergilir_s': t_selesai - t_a}}
 
 
 def sk_gabungan(inv, args):
@@ -668,9 +691,7 @@ def sk_salah_hapus(inv, args):
         raise RuntimeError('tidak ada laporan yang terhapus, percobaan tidak sah')
     time.sleep(HOLD)  # laporan yang masuk SETELAH penghapusan juga tidak boleh hilang
     t_r = time.time()
-    r = subprocess.run(['ansible-playbook', 'playbooks/restore.yml', '-e', 'sebelum=terakhir', '-e', 'terapkan=true'],
-                       cwd=ROOT / 'ansible', capture_output=True, text=True, timeout=900, check=False,
-                       env={**os.environ, 'ANSIBLE_CONFIG': str(ROOT / 'ansible' / 'ansible.cfg')})
+    r = playbook('playbooks/restore.yml', '-e', 'sebelum=terakhir', '-e', 'terapkan=true')
     m = re.search(r'\[CHANGED\] ([\d.]+) baris\s+dikembalikan', r.stdout)
     if r.returncode or not m:
         raise RuntimeError(f'restore.yml rc {r.returncode}: {r.stdout[-1500:]}')
@@ -692,6 +713,7 @@ SKENARIO = {  # urutan jalan di tiap putaran; judul untuk tabel ada di matriks_l
     'db-primary': sk_db,
     'db-partisi': sk_partisi,
     'db-quorum': sk_quorum,
+    'db-bergilir': sk_bergilir,
     'gabungan': sk_gabungan,
     'salah-hapus': sk_salah_hapus,
     'lb-listrik': sk_listrik,
@@ -734,7 +756,7 @@ def run_trial(inv, args, out, name, rnd):
         'mulai_unix': round(t_start, 2),  # dipakai tests/monitoring.py untuk mencocokkan grafik
         'aksi': res['aksi'], 'target': res.get('target'), 'primary_baru': res.get('primary_baru'),
         'pemegang_vip': res.get('pemegang_vip'), 'terpotong': res.get('terpotong'),
-        'dihapus': res.get('dihapus'),
+        'dihapus': res.get('dihapus'), 'db_online_min': res.get('db_online_min'),
         'waktu': {k: round(v, 2) for k, v in res['waktu'].items()},
         'baca': summarize(baca, t_r),
         'tulis': summarize(tulis_rows, t_r, tulis_rounds),
@@ -785,7 +807,8 @@ def amati(inv, out, label):
     w = summarize(tulis_rows, None, tulis_rounds)['gagal']
     log(f"{label}: {round(time.time() - t_start)} s, baca gagal {b['gagal']}/{b['total']} ({b['gangguan_s']} s), "
         f"tulis gagal {w['gagal']}/{w['total']}")
-    laporan = periksa_laporan(inv, m.tulis, id_awal)
+    # Selama mengamati, web4/db4 bisa ditambah atau dikeluarkan: daftar node DB dibaca lagi dari inventory.
+    laporan = periksa_laporan(read_inventory(), m.tulis, id_awal)
     log(teks_laporan(laporan))
     print(json.dumps({'baca': b, 'tulis': w, 'laporan': laporan}))
 
